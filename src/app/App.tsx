@@ -171,7 +171,7 @@ const Hero = () => {
 
           {/* Carrusel de Videos desacoplado */}
           <div>
-            <p className="text-sm sm:text-base font-medium text-[#4a3728]/85 mb-4">
+            <p className="relative z-20 text-sm sm:text-base font-medium text-[#4a3728]/85 mb-8">
               Algunas historias que he tenido el privilegio de contar:
             </p>
             <div className="relative">
@@ -958,7 +958,7 @@ const PortfolioPage = () => {
 export default function App() {
   const normalizedPath = window.location.pathname.replace(/\/+$/, "") || "/";
 
-  if (normalizedPath === "/admin") {
+  if (normalizedPath === "/estudio-aleja") {
     return <AdminPage />;
   }
 

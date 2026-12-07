@@ -24,15 +24,15 @@ import {
 
 const MIN_VIDEOS = 1;
 const MAX_VIDEOS = 6;
-const MAX_VIDEO_BYTES = 30 * 1024 * 1024; // 30 MB
-const MAX_POSTER_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_VIDEO_BYTES = 95 * 1024 * 1024; // 95 MiB (~100 MB)
+const MAX_POSTER_BYTES = 10 * 1024 * 1024; // 10 MB
 
 const ALLOWED_VIDEO_TYPES = ["video/mp4", "video/webm"];
 const ALLOWED_POSTER_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 interface UploadState {
   kind: "video" | "poster";
-  progress: number;
+  fileName: string;
 }
 
 interface FeedbackState {
@@ -40,59 +40,42 @@ interface FeedbackState {
   message: string;
 }
 
-function uploadMediaWithProgress(
+async function uploadMediaStream(
   file: File,
   kind: "video" | "poster",
-  onProgress: (percent: number) => void,
 ): Promise<{ ok: boolean; url?: string; message?: string; status: number }> {
-  return new Promise((resolve) => {
-    const xhr = new XMLHttpRequest();
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("kind", kind);
+  try {
+    const response = await fetch("/api/admin/upload", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": file.type,
+        "X-File-Kind": kind,
+        "X-File-Name": encodeURIComponent(file.name),
+        Accept: "application/json",
+      },
+      body: file,
+    });
 
-    xhr.open("POST", "/api/admin/upload", true);
-    xhr.withCredentials = true;
-
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && event.total > 0) {
-        onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
-      }
+    const parsed = (await response.json().catch(() => ({}))) as {
+      ok?: boolean;
+      url?: string;
+      message?: string;
     };
 
-    xhr.onload = () => {
-      onProgress(100);
-      try {
-        const parsed = JSON.parse(xhr.responseText) as {
-          ok?: boolean;
-          url?: string;
-          message?: string;
-        };
-        resolve({
-          ok: xhr.status >= 200 && xhr.status < 300 && Boolean(parsed.ok && parsed.url),
-          url: parsed.url,
-          message: parsed.message,
-          status: xhr.status,
-        });
-      } catch {
-        resolve({
-          ok: false,
-          message: "Respuesta inesperada del servidor al subir el archivo.",
-          status: xhr.status,
-        });
-      }
+    return {
+      ok: response.ok && Boolean(parsed.ok && parsed.url),
+      url: parsed.url,
+      message: parsed.message,
+      status: response.status,
     };
-
-    xhr.onerror = () => {
-      resolve({
-        ok: false,
-        message: "Error de red al subir el archivo. Verifica tu conexión e inténtalo de nuevo.",
-        status: 0,
-      });
+  } catch {
+    return {
+      ok: false,
+      message: "Error de red al subir el archivo. Verifica tu conexión e inténtalo de nuevo.",
+      status: 0,
     };
-
-    xhr.send(formData);
-  });
+  }
 }
 
 function generateVideoId(): string {
@@ -297,7 +280,7 @@ export default function AdminPage() {
       if (file.size > MAX_VIDEO_BYTES) {
         setFeedback({
           type: "error",
-          message: "El video supera el límite máximo permitido de 30 MB.",
+          message: "El video supera el límite máximo permitido de 100 MB (95 MiB).",
         });
         return;
       }
@@ -312,7 +295,7 @@ export default function AdminPage() {
       if (file.size > MAX_POSTER_BYTES) {
         setFeedback({
           type: "error",
-          message: "La imagen de portada supera el límite máximo permitido de 5 MB.",
+          message: "La imagen de portada supera el límite máximo permitido de 10 MB.",
         });
         return;
       }
@@ -320,15 +303,10 @@ export default function AdminPage() {
 
     setUploadingById((prev) => ({
       ...prev,
-      [videoId]: { kind, progress: 5 },
+      [videoId]: { kind, fileName: file.name },
     }));
 
-    const result = await uploadMediaWithProgress(file, kind, (progress) => {
-      setUploadingById((prev) => ({
-        ...prev,
-        [videoId]: { kind, progress },
-      }));
-    });
+    const result = await uploadMediaStream(file, kind);
 
     setUploadingById((prev) => {
       const next = { ...prev };
@@ -621,7 +599,12 @@ export default function AdminPage() {
             </h1>
             <p className="text-[#4a3728]/75 text-sm sm:text-base mt-1.5">
               Se recomiendan 3 videos (mínimo {MIN_VIDEOS}, máximo {MAX_VIDEOS}). Sube archivos MP4
-              o WebM (máx. 30 MB) y portadas JPG, PNG o WebP (máx. 5 MB), o pega una URL HTTPS.
+              o WebM (máx. 100 MB / 95 MiB) y portadas JPG, PNG o WebP (máx. 10 MB), o pega una URL
+              HTTPS.
+            </p>
+            <p className="text-[#4a3728]/65 text-xs sm:text-sm mt-1">
+              Recomendación: utiliza videos optimizados (&lt;25 MB) para asegurar una carga rápida
+              en dispositivos móviles.
             </p>
           </div>
 
@@ -826,21 +809,20 @@ export default function AdminPage() {
                         </div>
                       </div>
 
-                      {/* Barra de progreso de subida */}
+                      {/* Indicador de subida por streaming */}
                       {uploadState && (
-                        <div className="space-y-1.5 pt-1">
+                        <div className="space-y-1.5 pt-1" role="status" aria-live="polite">
                           <div className="flex items-center justify-between text-xs text-[#4a3728]/80">
-                            <span className="inline-flex items-center gap-1.5">
-                              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#7a8c35]" />
-                              Subiendo {uploadState.kind === "video" ? "video" : "portada"} a R2...
+                            <span className="inline-flex items-center gap-1.5 truncate">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#7a8c35] shrink-0" />
+                              <span className="truncate">
+                                Subiendo {uploadState.kind === "video" ? "video" : "portada"} (
+                                {uploadState.fileName}) a R2...
+                              </span>
                             </span>
-                            <span className="font-medium">{uploadState.progress}%</span>
                           </div>
                           <div className="w-full h-2 rounded-full bg-[#f5f2e8] overflow-hidden">
-                            <div
-                              className="h-full bg-[#7a8c35] transition-all duration-200"
-                              style={{ width: `${uploadState.progress}%` }}
-                            />
+                            <div className="h-full w-2/3 bg-[#7a8c35] rounded-full animate-pulse" />
                           </div>
                         </div>
                       )}
