@@ -52,6 +52,18 @@ export interface BlogSettings {
   message: string;
 }
 
+export interface SocialSettings {
+  instagramUrl: string;
+  linkedinUrl: string;
+}
+
+export interface PodcastSettings {
+  enabled: boolean;
+  title: string;
+  description: string;
+  spotifyUrl: string;
+}
+
 export interface SiteContent {
   about: AboutContent;
   portfolio: PortfolioItem[];
@@ -59,6 +71,8 @@ export interface SiteContent {
   brands: BrandItem[];
   contact: ContactSettings;
   blog: BlogSettings;
+  social: SocialSettings;
+  podcast: PodcastSettings;
 }
 
 export const PORTFOLIO_CATEGORY_ORDER: PortfolioCategoryId[] = [

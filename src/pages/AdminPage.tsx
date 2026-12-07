@@ -448,6 +448,16 @@ export default function AdminPage() {
         title: siteContent.blog.title.trim(),
         message: siteContent.blog.message.trim(),
       },
+      social: {
+        instagramUrl: siteContent.social.instagramUrl.trim(),
+        linkedinUrl: siteContent.social.linkedinUrl.trim(),
+      },
+      podcast: {
+        enabled: siteContent.podcast.enabled,
+        title: siteContent.podcast.title.trim(),
+        description: siteContent.podcast.description.trim(),
+        spotifyUrl: siteContent.podcast.spotifyUrl.trim(),
+      },
     };
 
     if (payload.about.paragraphs.length === 0) {
@@ -1127,9 +1137,13 @@ export default function AdminPage() {
               <ContactBlogTab
                 contact={siteContent.contact}
                 blog={siteContent.blog}
+                social={siteContent.social}
+                podcast={siteContent.podcast}
                 disabled={isSaving}
                 onContactChange={(contact) => setSiteContent((prev) => ({ ...prev, contact }))}
                 onBlogChange={(blog) => setSiteContent((prev) => ({ ...prev, blog }))}
+                onSocialChange={(social) => setSiteContent((prev) => ({ ...prev, social }))}
+                onPodcastChange={(podcast) => setSiteContent((prev) => ({ ...prev, podcast }))}
               />
             )}
 
