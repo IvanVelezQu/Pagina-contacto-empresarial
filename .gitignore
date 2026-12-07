@@ -4,10 +4,13 @@ node_modules/
 # Build output
 dist/
 
-# Environment variables
+# Environment variables & Cloudflare Pages local secrets
 .env
 .env.*
 !.env.example
+.dev.vars
+!.dev.vars.example
+.wrangler/
 
 # Logs
 *.log
