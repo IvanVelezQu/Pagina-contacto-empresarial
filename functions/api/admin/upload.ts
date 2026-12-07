@@ -1,8 +1,8 @@
 import type { Env } from "../../env";
 import { jsonResponse, requireAdmin } from "../../utils/auth";
 
-const MAX_VIDEO_BYTES = 30 * 1024 * 1024; // 30 MB
-const MAX_POSTER_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_VIDEO_BYTES = 95 * 1024 * 1024; // 95 MiB (~100 MB con margen para cabeceras HTTP)
+const MAX_POSTER_BYTES = 10 * 1024 * 1024; // 10 MB
 
 const ALLOWED_VIDEO_MIMES: Record<string, string> = {
   "video/mp4": "mp4",
@@ -14,6 +14,17 @@ const ALLOWED_POSTER_MIMES: Record<string, string> = {
   "image/png": "png",
   "image/webp": "webp",
 };
+
+function decodeFileNameHeader(rawHeader: string | null): string {
+  if (!rawHeader) {
+    return "";
+  }
+  try {
+    return decodeURIComponent(rawHeader);
+  } catch {
+    return rawHeader;
+  }
+}
 
 function sanitizeFileName(rawName: string, fallbackExt: string): string {
   const baseName = rawName.split(/[\\/]/).pop() ?? "";
@@ -40,107 +51,79 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     if (!env.MEDIA_BUCKET || !env.R2_PUBLIC_URL) {
       console.error("MEDIA_BUCKET or R2_PUBLIC_URL is not configured.");
       return jsonResponse(
-        { ok: false, message: "El almacenamiento de medios R2 no está configurado en este entorno." },
+        {
+          ok: false,
+          message: "El almacenamiento de medios R2 no está configurado en este entorno.",
+        },
         500,
       );
     }
 
-    const contentTypeHeader = request.headers.get("Content-Type") ?? "";
-    if (!contentTypeHeader.toLowerCase().includes("multipart/form-data")) {
-      return jsonResponse(
-        { ok: false, message: "Se requiere una solicitud multipart/form-data." },
-        415,
-      );
-    }
-
-    let formData: FormData;
-    try {
-      formData = await request.formData();
-    } catch {
-      return jsonResponse({ ok: false, message: "No se pudo procesar el archivo enviado." }, 400);
-    }
-
-    const kindField = formData.get("kind");
-    const kind = typeof kindField === "string" ? kindField.trim().toLowerCase() : "";
+    // 1. Validar tipo de recurso (video o portada)
+    const kind = (request.headers.get("X-File-Kind") ?? "").trim().toLowerCase();
     if (kind !== "video" && kind !== "poster") {
       return jsonResponse(
-        { ok: false, message: 'El campo "kind" debe ser "video" o "poster".' },
+        { ok: false, message: 'La cabecera "X-File-Kind" debe ser "video" o "poster".' },
         400,
       );
     }
 
-    const fileEntry = formData.get("file");
-    if (!fileEntry || typeof fileEntry === "string") {
-      return jsonResponse({ ok: false, message: "Debes adjuntar un archivo válido." }, 400);
-    }
+    // 2. Validar MIME type estricto
+    const contentType = (request.headers.get("Content-Type") ?? "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
 
-    const file = fileEntry as File;
-    const contentType = (file.type || "").split(";")[0].trim().toLowerCase();
+    const ext =
+      kind === "video" ? ALLOWED_VIDEO_MIMES[contentType] : ALLOWED_POSTER_MIMES[contentType];
 
-    if (kind === "video") {
-      const ext = ALLOWED_VIDEO_MIMES[contentType];
-      if (!ext) {
-        return jsonResponse(
-          { ok: false, message: "Formato de video no permitido. Solo se aceptan MP4 y WebM." },
-          415,
-        );
-      }
-      if (file.size <= 0 || file.size > MAX_VIDEO_BYTES) {
-        return jsonResponse(
-          { ok: false, message: "El video debe pesar entre 1 byte y máximo 30 MB." },
-          413,
-        );
-      }
-
-      const safeName = sanitizeFileName(file.name || "video", ext);
-      const key = `hero/${Date.now()}-${safeName}`;
-      const arrayBuffer = await file.arrayBuffer();
-      if (arrayBuffer.byteLength > MAX_VIDEO_BYTES) {
-        return jsonResponse({ ok: false, message: "El video excede el límite de 30 MB." }, 413);
-      }
-
-      await env.MEDIA_BUCKET.put(key, arrayBuffer, {
-        httpMetadata: { contentType },
-      });
-
-      return jsonResponse(
-        {
-          ok: true,
-          url: `${env.R2_PUBLIC_URL.replace(/\/$/, "")}/${key}`,
-        },
-        200,
-      );
-    }
-
-    // kind === "poster"
-    const ext = ALLOWED_POSTER_MIMES[contentType];
     if (!ext) {
       return jsonResponse(
         {
           ok: false,
-          message: "Formato de portada no permitido. Solo se aceptan JPG, PNG y WebP.",
+          message:
+            kind === "video"
+              ? "Formato de video no permitido. Solo se aceptan MP4 y WebM."
+              : "Formato de portada no permitido. Solo se aceptan JPG, PNG y WebP.",
         },
         415,
       );
     }
-    if (file.size <= 0 || file.size > MAX_POSTER_BYTES) {
+
+    // 3. Validar tamaño mediante Content-Length antes de transmitir el stream a R2
+    const contentLengthHeader = request.headers.get("Content-Length");
+    const contentLength = contentLengthHeader !== null ? Number(contentLengthHeader) : NaN;
+    if (!Number.isInteger(contentLength) || contentLength <= 0) {
       return jsonResponse(
-        { ok: false, message: "La imagen de portada debe pesar máximo 5 MB." },
+        { ok: false, message: "No se pudo determinar un tamaño válido del archivo." },
+        400,
+      );
+    }
+
+    const maxBytes = kind === "video" ? MAX_VIDEO_BYTES : MAX_POSTER_BYTES;
+    if (contentLength > maxBytes) {
+      return jsonResponse(
+        {
+          ok: false,
+          message:
+            kind === "video"
+              ? "El video excede el límite máximo permitido de 100 MB (95 MiB)."
+              : "La imagen de portada excede el límite máximo permitido de 10 MB.",
+        },
         413,
       );
     }
 
-    const safeName = sanitizeFileName(file.name || "poster", ext);
+    if (!request.body) {
+      return jsonResponse({ ok: false, message: "El cuerpo del archivo está vacío." }, 400);
+    }
+
+    // 4. Sanitizar nombre recibido en X-File-Name y subir por streaming directo a R2
+    const decodedName = decodeFileNameHeader(request.headers.get("X-File-Name"));
+    const safeName = sanitizeFileName(decodedName || kind, ext);
     const key = `hero/${Date.now()}-${safeName}`;
-    const arrayBuffer = await file.arrayBuffer();
-    if (arrayBuffer.byteLength > MAX_POSTER_BYTES) {
-      return jsonResponse(
-        { ok: false, message: "La imagen de portada excede el límite de 5 MB." },
-        413,
-      );
-    }
 
-    await env.MEDIA_BUCKET.put(key, arrayBuffer, {
+    await env.MEDIA_BUCKET.put(key, request.body, {
       httpMetadata: { contentType },
     });
 
