@@ -1,0 +1,5 @@
+# Variables locales de Cloudflare Pages Functions (copiar a .dev.vars sin subir a Git)
+RESEND_API_KEY=
+TURNSTILE_SECRET_KEY=
+CONTACT_TO_EMAIL=
+CONTACT_FROM_EMAIL=
