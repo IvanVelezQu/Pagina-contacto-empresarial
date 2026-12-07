@@ -1,19 +1,86 @@
 import type { Env } from "../../env";
 import { jsonResponse, requireAdmin } from "../../utils/auth";
 
-const MAX_VIDEO_BYTES = 95 * 1024 * 1024; // 95 MiB (~100 MB con margen para cabeceras HTTP)
-const MAX_POSTER_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_VIDEO_BYTES = 95 * 1024 * 1024; // 95 MiB (~100 MB)
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_BRAND_BYTES = 5 * 1024 * 1024; // 5 MB
 
 const ALLOWED_VIDEO_MIMES: Record<string, string> = {
   "video/mp4": "mp4",
   "video/webm": "webm",
 };
 
-const ALLOWED_POSTER_MIMES: Record<string, string> = {
+// Nota de seguridad: image/svg+xml queda explícitamente excluido para prevenir XSS
+const ALLOWED_IMAGE_MIMES: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
 };
+
+type UploadKind =
+  | "video"
+  | "poster"
+  | "about"
+  | "service"
+  | "brand"
+  | "portfolio-image"
+  | "portfolio-video";
+
+interface UploadKindConfig {
+  prefix: "hero" | "about" | "services" | "brands" | "portfolio";
+  mediaCategory: "video" | "image";
+  maxBytes: number;
+  maxLabel: string;
+}
+
+const UPLOAD_KIND_CONFIG: Record<UploadKind, UploadKindConfig> = {
+  video: {
+    prefix: "hero",
+    mediaCategory: "video",
+    maxBytes: MAX_VIDEO_BYTES,
+    maxLabel: "100 MB (95 MiB)",
+  },
+  poster: {
+    prefix: "hero",
+    mediaCategory: "image",
+    maxBytes: MAX_IMAGE_BYTES,
+    maxLabel: "10 MB",
+  },
+  about: {
+    prefix: "about",
+    mediaCategory: "image",
+    maxBytes: MAX_IMAGE_BYTES,
+    maxLabel: "10 MB",
+  },
+  service: {
+    prefix: "services",
+    mediaCategory: "image",
+    maxBytes: MAX_IMAGE_BYTES,
+    maxLabel: "10 MB",
+  },
+  brand: {
+    prefix: "brands",
+    mediaCategory: "image",
+    maxBytes: MAX_BRAND_BYTES,
+    maxLabel: "5 MB",
+  },
+  "portfolio-image": {
+    prefix: "portfolio",
+    mediaCategory: "image",
+    maxBytes: MAX_IMAGE_BYTES,
+    maxLabel: "10 MB",
+  },
+  "portfolio-video": {
+    prefix: "portfolio",
+    mediaCategory: "video",
+    maxBytes: MAX_VIDEO_BYTES,
+    maxLabel: "100 MB (95 MiB)",
+  },
+};
+
+function isUploadKind(value: string): value is UploadKind {
+  return Object.prototype.hasOwnProperty.call(UPLOAD_KIND_CONFIG, value);
+}
 
 function decodeFileNameHeader(rawHeader: string | null): string {
   if (!rawHeader) {
@@ -59,32 +126,40 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       );
     }
 
-    // 1. Validar tipo de recurso (video o portada)
-    const kind = (request.headers.get("X-File-Kind") ?? "").trim().toLowerCase();
-    if (kind !== "video" && kind !== "poster") {
+    // 1. Validar X-File-Kind
+    const rawKind = (request.headers.get("X-File-Kind") ?? "").trim().toLowerCase();
+    if (!isUploadKind(rawKind)) {
       return jsonResponse(
-        { ok: false, message: 'La cabecera "X-File-Kind" debe ser "video" o "poster".' },
+        {
+          ok: false,
+          message:
+            'Cabecera "X-File-Kind" inválida. Valores permitidos: video, poster, about, service, brand, portfolio-image, portfolio-video.',
+        },
         400,
       );
     }
 
-    // 2. Validar MIME type estricto
+    const config = UPLOAD_KIND_CONFIG[rawKind];
+
+    // 2. Validar MIME type estricto (nunca permitir image/svg+xml)
     const contentType = (request.headers.get("Content-Type") ?? "")
       .split(";")[0]
       .trim()
       .toLowerCase();
 
     const ext =
-      kind === "video" ? ALLOWED_VIDEO_MIMES[contentType] : ALLOWED_POSTER_MIMES[contentType];
+      config.mediaCategory === "video"
+        ? ALLOWED_VIDEO_MIMES[contentType]
+        : ALLOWED_IMAGE_MIMES[contentType];
 
     if (!ext) {
       return jsonResponse(
         {
           ok: false,
           message:
-            kind === "video"
+            config.mediaCategory === "video"
               ? "Formato de video no permitido. Solo se aceptan MP4 y WebM."
-              : "Formato de portada no permitido. Solo se aceptan JPG, PNG y WebP.",
+              : "Formato de imagen no permitido. Solo se aceptan PNG, WebP y JPG (SVG no permitido).",
         },
         415,
       );
@@ -100,15 +175,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       );
     }
 
-    const maxBytes = kind === "video" ? MAX_VIDEO_BYTES : MAX_POSTER_BYTES;
-    if (contentLength > maxBytes) {
+    if (contentLength > config.maxBytes) {
       return jsonResponse(
         {
           ok: false,
-          message:
-            kind === "video"
-              ? "El video excede el límite máximo permitido de 100 MB (95 MiB)."
-              : "La imagen de portada excede el límite máximo permitido de 10 MB.",
+          message: `El archivo excede el límite máximo permitido de ${config.maxLabel}.`,
         },
         413,
       );
@@ -120,8 +191,8 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
     // 4. Sanitizar nombre recibido en X-File-Name y subir por streaming directo a R2
     const decodedName = decodeFileNameHeader(request.headers.get("X-File-Name"));
-    const safeName = sanitizeFileName(decodedName || kind, ext);
-    const key = `hero/${Date.now()}-${safeName}`;
+    const safeName = sanitizeFileName(decodedName || rawKind, ext);
+    const key = `${config.prefix}/${Date.now()}-${safeName}`;
 
     await env.MEDIA_BUCKET.put(key, request.body, {
       httpMetadata: { contentType },
