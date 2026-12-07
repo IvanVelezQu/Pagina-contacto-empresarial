@@ -102,7 +102,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       typeof bodyRecord.companyWebsite === "string" &&
       bodyRecord.companyWebsite.trim().length > 0
     ) {
-      return jsonResponse(true, "¡Mensaje enviado con éxito! Me pondré en contacto pronto.", 200);
+      return jsonResponse(true, "¡Mensaje enviado! Me pondré en contacto pronto contigo.", 200);
     }
 
     // 4. Validación espejo con Zod + exigencia de turnstileToken
@@ -235,7 +235,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
     return jsonResponse(
       true,
-      "¡Mensaje enviado con éxito! Me pondré en contacto pronto.",
+      "¡Mensaje enviado! Me pondré en contacto pronto contigo.",
       200,
     );
   } catch (error: unknown) {

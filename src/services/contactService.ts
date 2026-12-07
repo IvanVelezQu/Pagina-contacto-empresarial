@@ -87,7 +87,7 @@ export async function sendContactMessage(
       };
     }
 
-    let serverMessage = "¡Mensaje enviado con éxito! Me pondré en contacto pronto.";
+    let serverMessage = "¡Mensaje enviado! Me pondré en contacto pronto contigo.";
     try {
       const json = (await response.json()) as ApiContactResponse;
       if (json && typeof json.message === "string" && json.message.trim().length > 0) {
