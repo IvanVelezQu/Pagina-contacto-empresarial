@@ -15,74 +15,47 @@ import {
   AlertCircle,
   Loader2,
   ArrowLeft,
+  User,
+  Briefcase,
+  Award,
+  FolderKanban,
+  MessageSquare,
 } from "lucide-react";
 import {
   fetchHeroVideos,
   getOrderedHeroVideos,
   type HeroVideo,
 } from "../data/heroVideos";
+import { defaultSiteContent, mergeWithDefaultSiteContent } from "../data/defaultSiteContent";
+import type { SiteContent } from "../types/siteContent";
+import {
+  generateItemId,
+  uploadAdminMedia,
+  type AdminUploadKind,
+} from "../services/adminUploadService";
+import AboutTab from "../components/admin/AboutTab";
+import ServicesTab from "../components/admin/ServicesTab";
+import BrandsTab from "../components/admin/BrandsTab";
+import PortfolioTab from "../components/admin/PortfolioTab";
+import ContactBlogTab from "../components/admin/ContactBlogTab";
 
 const MIN_VIDEOS = 1;
 const MAX_VIDEOS = 6;
-const MAX_VIDEO_BYTES = 95 * 1024 * 1024; // 95 MiB (~100 MB)
-const MAX_POSTER_BYTES = 10 * 1024 * 1024; // 10 MB
 
-const ALLOWED_VIDEO_TYPES = ["video/mp4", "video/webm"];
-const ALLOWED_POSTER_TYPES = ["image/jpeg", "image/png", "image/webp"];
+type AdminTabId = "hero" | "about" | "services" | "brands" | "portfolio" | "contact-blog";
 
-interface UploadState {
-  kind: "video" | "poster";
-  fileName: string;
-}
+const ADMIN_TABS: { id: AdminTabId; label: string; icon: typeof Film }[] = [
+  { id: "hero", label: "Videos Hero", icon: Film },
+  { id: "about", label: "Sobre mí", icon: User },
+  { id: "services", label: "Servicios", icon: Briefcase },
+  { id: "brands", label: "Marcas y Logos", icon: Award },
+  { id: "portfolio", label: "Portafolio", icon: FolderKanban },
+  { id: "contact-blog", label: "Contacto y Blog", icon: MessageSquare },
+];
 
 interface FeedbackState {
   type: "success" | "error";
   message: string;
-}
-
-async function uploadMediaStream(
-  file: File,
-  kind: "video" | "poster",
-): Promise<{ ok: boolean; url?: string; message?: string; status: number }> {
-  try {
-    const response = await fetch("/api/admin/upload", {
-      method: "POST",
-      credentials: "include",
-      headers: {
-        "Content-Type": file.type,
-        "X-File-Kind": kind,
-        "X-File-Name": encodeURIComponent(file.name),
-        Accept: "application/json",
-      },
-      body: file,
-    });
-
-    const parsed = (await response.json().catch(() => ({}))) as {
-      ok?: boolean;
-      url?: string;
-      message?: string;
-    };
-
-    return {
-      ok: response.ok && Boolean(parsed.ok && parsed.url),
-      url: parsed.url,
-      message: parsed.message,
-      status: response.status,
-    };
-  } catch {
-    return {
-      ok: false,
-      message: "Error de red al subir el archivo. Verifica tu conexión e inténtalo de nuevo.",
-      status: 0,
-    };
-  }
-}
-
-function generateVideoId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return `hero-${crypto.randomUUID().slice(0, 8)}`;
-  }
-  return `hero-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
 export default function AdminPage() {
@@ -90,6 +63,7 @@ export default function AdminPage() {
     "checking",
   );
   const [adminEmail, setAdminEmail] = useState<string>("");
+  const [activeTab, setActiveTab] = useState<AdminTabId>("hero");
 
   // Estado del formulario de login
   const [loginEmail, setLoginEmail] = useState("");
@@ -97,23 +71,67 @@ export default function AdminPage() {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
-  // Estado del gestor de videos
+  // Estado de Videos Hero
   const [videos, setVideos] = useState<HeroVideo[]>([]);
+  const [savedVideosSnapshot, setSavedVideosSnapshot] = useState<string>("");
   const [videosSource, setVideosSource] = useState<"kv" | "fallback">("fallback");
-  const [isLoadingVideos, setIsLoadingVideos] = useState(false);
+
+  // Estado de Contenido Integral del Sitio (SiteContent)
+  const [siteContent, setSiteContent] = useState<SiteContent>(() =>
+    structuredClone(defaultSiteContent),
+  );
+  const [savedContentSnapshot, setSavedContentSnapshot] = useState<string>(() =>
+    JSON.stringify(defaultSiteContent),
+  );
+  const [contentSource, setContentSource] = useState<"kv" | "default">("default");
+
+  // Estados globales del panel
+  const [isLoadingData, setIsLoadingData] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
-  const [uploadingById, setUploadingById] = useState<Record<string, UploadState | undefined>>({});
+  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
+  const [uploadingLabel, setUploadingLabel] = useState<string>("");
 
-  const loadVideos = async () => {
-    setIsLoadingVideos(true);
+  const hasUnsavedVideos =
+    savedVideosSnapshot !== "" && JSON.stringify(videos) !== savedVideosSnapshot;
+  const hasUnsavedContent = JSON.stringify(siteContent) !== savedContentSnapshot;
+  const isCurrentTabDirty = activeTab === "hero" ? hasUnsavedVideos : hasUnsavedContent;
+  const isAnyUploading = uploadingKey !== null;
+
+  const loadAllAdminData = async () => {
+    setIsLoadingData(true);
     try {
-      const result = await fetchHeroVideos();
-      setVideos(result.videos);
-      setVideosSource(result.source);
+      const [videosRes, contentRes] = await Promise.all([
+        fetchHeroVideos(),
+        fetch("/api/content", {
+          method: "GET",
+          headers: { Accept: "application/json" },
+        })
+          .then(async (res) => {
+            if (!res.ok) return null;
+            return (await res.json()) as { ok?: boolean; content?: Partial<SiteContent> | null };
+          })
+          .catch(() => null),
+      ]);
+
+      setVideos(videosRes.videos);
+      setSavedVideosSnapshot(JSON.stringify(videosRes.videos));
+      setVideosSource(videosRes.source);
+
+      if (contentRes?.ok && contentRes.content) {
+        const merged = mergeWithDefaultSiteContent(contentRes.content);
+        setSiteContent(merged);
+        setSavedContentSnapshot(JSON.stringify(merged));
+        setContentSource("kv");
+      } else {
+        const fallback = structuredClone(defaultSiteContent);
+        setSiteContent(fallback);
+        setSavedContentSnapshot(JSON.stringify(fallback));
+        setContentSource("default");
+      }
     } finally {
-      setIsLoadingVideos(false);
+      setIsLoadingData(false);
     }
   };
 
@@ -133,11 +151,11 @@ export default function AdminPage() {
           const data = (await res.json()) as { email?: string };
           setAdminEmail(data.email ?? "");
           setAuthStatus("authenticated");
-          await loadVideos();
+          await loadAllAdminData();
           return;
         }
       } catch {
-        // Si falla la comprobación, mostramos la pantalla de inicio de sesión
+        // Mostrar vista de login si falla la verificación
       }
 
       if (active) {
@@ -190,7 +208,7 @@ export default function AdminPage() {
       setLoginPassword("");
       setAuthStatus("authenticated");
       setFeedback(null);
-      await loadVideos();
+      await loadAllAdminData();
     } catch {
       setLoginError("No se pudo conectar con el servidor. Inténtalo nuevamente.");
     } finally {
@@ -209,11 +227,51 @@ export default function AdminPage() {
       setIsLoggingOut(false);
       setAdminEmail("");
       setVideos([]);
+      setSavedVideosSnapshot("");
       setFeedback(null);
       setAuthStatus("unauthenticated");
     }
   };
 
+  const handleSharedUpload = async (
+    key: string,
+    kind: AdminUploadKind,
+    file: File | undefined,
+    onUrl: (url: string) => void,
+  ) => {
+    if (!file) return;
+    setFeedback(null);
+    setUploadingKey(key);
+    setUploadingLabel(file.name);
+
+    const result = await uploadAdminMedia(file, kind);
+
+    setUploadingKey(null);
+    setUploadingLabel("");
+
+    if (result.status === 401) {
+      setAuthStatus("unauthenticated");
+      setLoginError("Tu sesión expiró. Inicia sesión nuevamente para continuar.");
+      return;
+    }
+
+    if (!result.ok || !result.url) {
+      setFeedback({
+        type: "error",
+        message: result.message || "No fue posible subir el archivo a Cloudflare R2.",
+      });
+      return;
+    }
+
+    onUrl(result.url);
+    setFeedback({
+      type: "success",
+      message:
+        "Archivo subido correctamente a R2. Recuerda presionar «Guardar cambios» para publicarlo en el sitio.",
+    });
+  };
+
+  // --- Acciones de Videos Hero ---
   const updateVideoField = (
     id: string,
     field: "title" | "videoUrl" | "posterUrl",
@@ -242,7 +300,7 @@ export default function AdminPage() {
     setVideos((prev) => [
       ...prev,
       {
-        id: generateVideoId(),
+        id: generateItemId("hero"),
         title: `Historia destacada ${prev.length + 1}`,
         videoUrl: "",
         posterUrl: "",
@@ -261,84 +319,7 @@ export default function AdminPage() {
     );
   };
 
-  const handleFileUpload = async (
-    videoId: string,
-    kind: "video" | "poster",
-    file: File | undefined,
-  ) => {
-    if (!file) return;
-    setFeedback(null);
-
-    if (kind === "video") {
-      if (!ALLOWED_VIDEO_TYPES.includes(file.type)) {
-        setFeedback({
-          type: "error",
-          message: "Formato de video no permitido. Solo se aceptan archivos MP4 o WebM.",
-        });
-        return;
-      }
-      if (file.size > MAX_VIDEO_BYTES) {
-        setFeedback({
-          type: "error",
-          message: "El video supera el límite máximo permitido de 100 MB (95 MiB).",
-        });
-        return;
-      }
-    } else {
-      if (!ALLOWED_POSTER_TYPES.includes(file.type)) {
-        setFeedback({
-          type: "error",
-          message: "Formato de portada no permitido. Usa JPG, PNG o WebP.",
-        });
-        return;
-      }
-      if (file.size > MAX_POSTER_BYTES) {
-        setFeedback({
-          type: "error",
-          message: "La imagen de portada supera el límite máximo permitido de 10 MB.",
-        });
-        return;
-      }
-    }
-
-    setUploadingById((prev) => ({
-      ...prev,
-      [videoId]: { kind, fileName: file.name },
-    }));
-
-    const result = await uploadMediaStream(file, kind);
-
-    setUploadingById((prev) => {
-      const next = { ...prev };
-      delete next[videoId];
-      return next;
-    });
-
-    if (result.status === 401) {
-      setAuthStatus("unauthenticated");
-      setLoginError("Tu sesión expiró. Inicia sesión nuevamente para continuar.");
-      return;
-    }
-
-    if (!result.ok || !result.url) {
-      setFeedback({
-        type: "error",
-        message: result.message || "No fue posible subir el archivo a Cloudflare R2.",
-      });
-      return;
-    }
-
-    updateVideoField(videoId, kind === "video" ? "videoUrl" : "posterUrl", result.url);
-    setFeedback({
-      type: "success",
-      message:
-        kind === "video"
-          ? "Video subido correctamente. Recuerda presionar «Guardar cambios en el sitio» para publicarlo."
-          : "Imagen de portada subida correctamente. Recuerda guardar los cambios.",
-    });
-  };
-
-  const handleSaveVideos = async () => {
+  const handleSaveHeroVideos = async () => {
     setFeedback(null);
 
     if (videos.length < MIN_VIDEOS || videos.length > MAX_VIDEOS) {
@@ -350,18 +331,18 @@ export default function AdminPage() {
     }
 
     const sanitizedPayload = videos.map((video, idx) => ({
-      id: video.id.trim() || generateVideoId(),
+      id: video.id.trim() || generateItemId("hero"),
       title: video.title.trim(),
       videoUrl: video.videoUrl.trim(),
       posterUrl: (video.posterUrl ?? "").trim(),
       order: idx + 1,
     }));
 
-    const invalidItem = sanitizedPayload.find((v) => !v.title || !v.videoUrl);
-    if (invalidItem) {
+    if (sanitizedPayload.some((v) => !v.title || !v.videoUrl)) {
       setFeedback({
         type: "error",
-        message: "Todos los videos deben tener un título y una URL de video válida antes de guardar.",
+        message:
+          "Todos los videos deben tener un título y una URL de video válida antes de guardar.",
       });
       return;
     }
@@ -393,35 +374,171 @@ export default function AdminPage() {
       if (!response.ok || !data.ok) {
         setFeedback({
           type: "error",
-          message: data.message || "No se pudieron guardar los cambios en el sitio.",
+          message: data.message || "No se pudieron guardar los videos en el sitio.",
         });
         return;
       }
 
-      if (Array.isArray(data.videos)) {
-        setVideos(data.videos);
-      }
+      const nextVideos = Array.isArray(data.videos) ? data.videos : sanitizedPayload;
+      setVideos(nextVideos);
+      setSavedVideosSnapshot(JSON.stringify(nextVideos));
       setVideosSource("kv");
       setFeedback({
         type: "success",
-        message: data.message || "Cambios guardados y publicados en el sitio.",
+        message: data.message || "Videos del Hero guardados y publicados en el sitio.",
       });
     } catch {
       setFeedback({
         type: "error",
-        message: "Error de conexión al guardar los cambios. Inténtalo nuevamente.",
+        message: "Error de conexión al guardar los videos. Inténtalo nuevamente.",
       });
     } finally {
       setIsSaving(false);
     }
   };
 
-  const restoreDefaultVideos = () => {
+  // --- Guardar SiteContent (Sobre mí, Servicios, Marcas, Portafolio, Contacto y Blog) ---
+  const handleSaveSiteContent = async () => {
     setFeedback(null);
-    setVideos(getOrderedHeroVideos());
+
+    const payload: SiteContent = {
+      about: {
+        photos: siteContent.about.photos
+          .filter((p) => p.url.trim().length > 0)
+          .map((p, idx) => ({
+            id: p.id.trim() || generateItemId("about-photo"),
+            url: p.url.trim(),
+            alt: p.alt.trim() || `Fotografía de Aleja ${idx + 1}`,
+            order: idx + 1,
+          })),
+        paragraphs: siteContent.about.paragraphs
+          .map((p) => p.trim())
+          .filter((p) => p.length > 0),
+      },
+      portfolio: siteContent.portfolio.map((item, idx) => ({
+        id: item.id.trim() || generateItemId("portfolio"),
+        category: item.category,
+        title: item.title.trim(),
+        description: item.description.trim(),
+        mediaType: item.mediaType,
+        mediaUrl: item.mediaUrl.trim(),
+        posterUrl: (item.posterUrl ?? "").trim(),
+        order: idx + 1,
+      })),
+      services: siteContent.services.map((service, idx) => ({
+        id: service.id.trim() || generateItemId("service"),
+        title: service.title.trim(),
+        description: service.description.trim(),
+        imageUrl: service.imageUrl.trim(),
+        order: idx + 1,
+      })),
+      brands: siteContent.brands.map((brand, idx) => ({
+        id: brand.id.trim() || generateItemId("brand"),
+        name: brand.name.trim(),
+        logoUrl: brand.logoUrl.trim(),
+        websiteUrl: (brand.websiteUrl ?? "").trim(),
+        order: idx + 1,
+      })),
+      contact: {
+        whatsappNumber: siteContent.contact.whatsappNumber.replace(/\D/g, ""),
+        whatsappMessage: siteContent.contact.whatsappMessage.trim(),
+      },
+      blog: {
+        underConstruction: siteContent.blog.underConstruction,
+        title: siteContent.blog.title.trim(),
+        message: siteContent.blog.message.trim(),
+      },
+    };
+
+    if (payload.about.paragraphs.length === 0) {
+      setFeedback({
+        type: "error",
+        message: "La sección «Sobre mí» debe tener al menos 1 párrafo no vacío.",
+      });
+      return;
+    }
+
+    if (payload.portfolio.some((p) => !p.title || !p.mediaUrl)) {
+      setFeedback({
+        type: "error",
+        message: "Todos los trabajos del Portafolio deben tener título y una URL o archivo válido.",
+      });
+      return;
+    }
+
+    if (payload.services.some((s) => !s.title || !s.description || !s.imageUrl)) {
+      setFeedback({
+        type: "error",
+        message: "Todos los Servicios deben tener título, descripción y fotografía.",
+      });
+      return;
+    }
+
+    if (payload.brands.some((b) => !b.name)) {
+      setFeedback({
+        type: "error",
+        message: "Todas las Marcas deben tener un nombre.",
+      });
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const response = await fetch("/api/admin/content", {
+        method: "PUT",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ content: payload }),
+      });
+
+      if (response.status === 401) {
+        setAuthStatus("unauthenticated");
+        setLoginError("Tu sesión expiró. Inicia sesión nuevamente para guardar los cambios.");
+        return;
+      }
+
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        content?: SiteContent;
+        message?: string;
+      };
+
+      if (!response.ok || !data.ok) {
+        setFeedback({
+          type: "error",
+          message: data.message || "No fue posible guardar el contenido del sitio.",
+        });
+        return;
+      }
+
+      const saved = data.content ? mergeWithDefaultSiteContent(data.content) : payload;
+      setSiteContent(saved);
+      setSavedContentSnapshot(JSON.stringify(saved));
+      setContentSource("kv");
+      setFeedback({
+        type: "success",
+        message: data.message || "Contenido del sitio guardado y publicado correctamente.",
+      });
+    } catch {
+      setFeedback({
+        type: "error",
+        message: "Error de conexión al guardar el contenido. Inténtalo nuevamente.",
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const isAnyUploading = Object.keys(uploadingById).length > 0;
+  const handlePrimarySave = () => {
+    if (activeTab === "hero") {
+      void handleSaveHeroVideos();
+    } else {
+      void handleSaveSiteContent();
+    }
+  };
 
   if (authStatus === "checking") {
     return (
@@ -456,7 +573,7 @@ export default function AdminPage() {
               Iniciar sesión
             </h1>
             <p className="text-sm text-[#4a3728]/75 mt-2">
-              Gestiona los videos destacados del carrusel principal.
+              Gestiona los videos, fotografías, marcas y textos del sitio.
             </p>
           </div>
 
@@ -516,7 +633,7 @@ export default function AdminPage() {
                 type="submit"
                 disabled={isLoggingIn}
                 aria-busy={isLoggingIn}
-                className="w-full py-3.5 bg-[#7a8c35] hover:bg-[#7a8c35]/90 text-[#f5f2e8] font-medium rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+                className="w-full py-3.5 bg-[#7a8c35] hover:bg-[#7a8c35]/90 text-[#f5f2e8] font-medium rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
               >
                 {isLoggingIn ? (
                   <>
@@ -548,23 +665,42 @@ export default function AdminPage() {
     <div className="min-h-screen bg-[#f5f2e8] text-[#4a3728] font-['Poppins',_sans-serif]">
       {/* Barra superior del panel */}
       <header className="sticky top-0 z-40 bg-[#f5f2e8]/95 backdrop-blur-md border-b border-[#4a3728]/10">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Leaf className="w-6 h-6 text-[#7a8c35]" />
-            <div>
-              <span className="font-['Fraunces',_serif] text-lg sm:text-xl font-bold text-[#4a3728] block leading-tight">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Leaf className="w-6 h-6 text-[#7a8c35] shrink-0" />
+            <div className="min-w-0">
+              <span className="font-['Fraunces',_serif] text-lg sm:text-xl font-bold text-[#4a3728] block leading-tight truncate">
                 aleja_econsciente
               </span>
-              <span className="text-xs text-[#4a3728]/65">
-                Panel Administrador{adminEmail ? ` · ${adminEmail}` : ""}
+              <span className="text-xs text-[#4a3728]/65 block truncate">
+                Estudio CMS{adminEmail ? ` · ${adminEmail}` : ""}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {(hasUnsavedVideos || hasUnsavedContent) && (
+              <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#c4616a]/15 text-[#c4616a] text-xs font-semibold">
+                <span className="w-2 h-2 rounded-full bg-[#c4616a]" />
+                Cambios sin guardar
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handlePrimarySave}
+              disabled={isSaving || isAnyUploading || isLoadingData}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg bg-[#7a8c35] hover:bg-[#7a8c35]/90 text-[#f5f2e8] transition-colors disabled:opacity-55 cursor-pointer"
+            >
+              {isSaving ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4" />
+              )}
+              <span className="hidden sm:inline">Guardar cambios</span>
+            </button>
             <a
               href="/"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium rounded-lg border border-[#4a3728]/20 text-[#4a3728] hover:bg-[#d4e8a0]/30 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border border-[#4a3728]/20 text-[#4a3728] hover:bg-[#d4e8a0]/30 transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
               <span className="hidden sm:inline">Ver sitio</span>
@@ -573,59 +709,96 @@ export default function AdminPage() {
               type="button"
               onClick={handleLogout}
               disabled={isLoggingOut}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium rounded-lg border border-[#c4616a]/30 text-[#c4616a] hover:bg-[#c4616a]/10 transition-colors disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-lg border border-[#c4616a]/30 text-[#c4616a] hover:bg-[#c4616a]/10 transition-colors disabled:opacity-60 cursor-pointer"
             >
               {isLoggingOut ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <LogOut className="w-4 h-4" />
               )}
-              <span>Cerrar sesión</span>
+              <span className="hidden md:inline">Cerrar sesión</span>
             </button>
+          </div>
+        </div>
+
+        {/* Barra de pestañas */}
+        <div className="border-t border-[#4a3728]/10 bg-white/75">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-1.5 overflow-x-auto py-2.5">
+            {ADMIN_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              const showDot =
+                (tab.id === "hero" && hasUnsavedVideos) ||
+                (tab.id !== "hero" && hasUnsavedContent && isActive);
+
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    setFeedback(null);
+                  }}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                    isActive
+                      ? "bg-[#7a8c35] text-[#f5f2e8] shadow-xs"
+                      : "text-[#4a3728]/80 hover:bg-[#d4e8a0]/40 hover:text-[#4a3728]"
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{tab.label}</span>
+                  {showDot && (
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        isActive ? "bg-[#d4e8a0]" : "bg-[#c4616a]"
+                      }`}
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
-        {/* Encabezado y estado */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#d4e8a0] text-[#4a3728] text-xs font-medium mb-3">
-              <Film className="w-3.5 h-3.5" />
-              Carrusel del Hero · {videos.length} de {MAX_VIDEOS} videos
-            </div>
-            <h1 className="text-3xl sm:text-4xl font-['Fraunces',_serif] font-semibold text-[#4a3728]">
-              Gestión de videos
-            </h1>
-            <p className="text-[#4a3728]/75 text-sm sm:text-base mt-1.5">
-              Se recomiendan 3 videos (mínimo {MIN_VIDEOS}, máximo {MAX_VIDEOS}). Sube archivos MP4
-              o WebM (máx. 100 MB / 95 MiB) y portadas JPG, PNG o WebP (máx. 10 MB), o pega una URL
-              HTTPS.
-            </p>
-            <p className="text-[#4a3728]/65 text-xs sm:text-sm mt-1">
-              Recomendación: utiliza videos optimizados (&lt;25 MB) para asegurar una carga rápida
-              en dispositivos móviles.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-3">
-            {videosSource === "fallback" && (
-              <span className="inline-flex items-center px-3 py-1.5 rounded-lg bg-white border border-[#4a3728]/15 text-xs text-[#4a3728]/75">
-                Mostrando videos locales por defecto (aún sin guardar en KV)
-              </span>
-            )}
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+        {/* Indicador móvil de cambios sin guardar */}
+        {isCurrentTabDirty && (
+          <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#c4616a]/10 border border-[#c4616a]/25 text-xs sm:text-sm text-[#4a3728]">
+            <span>
+              Tienes <strong>cambios sin guardar</strong> en esta sección.
+            </span>
             <button
               type="button"
-              onClick={addVideo}
-              disabled={videos.length >= MAX_VIDEOS || isSaving}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#7a8c35] text-[#7a8c35] hover:bg-[#7a8c35]/10 text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              onClick={handlePrimarySave}
+              disabled={isSaving || isAnyUploading}
+              className="px-3.5 py-1.5 rounded-lg bg-[#7a8c35] text-[#f5f2e8] text-xs font-medium hover:bg-[#7a8c35]/90 disabled:opacity-55 cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              Agregar video
+              Guardar ahora
             </button>
           </div>
-        </div>
+        )}
 
+        {/* Indicador de subida en progreso */}
+        {isAnyUploading && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="bg-white rounded-xl p-4 border border-[#7a8c35]/30 space-y-2"
+          >
+            <div className="flex items-center gap-2 text-xs sm:text-sm text-[#4a3728]">
+              <Loader2 className="w-4 h-4 animate-spin text-[#7a8c35] shrink-0" />
+              <span className="truncate">
+                Subiendo <strong>{uploadingLabel || "archivo"}</strong> a Cloudflare R2...
+              </span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-[#f5f2e8] overflow-hidden">
+              <div className="h-full w-2/3 bg-[#7a8c35] rounded-full animate-pulse" />
+            </div>
+          </div>
+        )}
+
+        {/* Feedback global */}
         {feedback && (
           <div
             role={feedback.type === "success" ? "status" : "alert"}
@@ -645,251 +818,380 @@ export default function AdminPage() {
           </div>
         )}
 
-        {isLoadingVideos ? (
+        {isLoadingData ? (
           <div className="bg-white rounded-[2rem] p-12 border border-[#4a3728]/10 flex items-center justify-center gap-3 text-[#4a3728]/75">
             <Loader2 className="w-5 h-5 animate-spin text-[#7a8c35]" />
-            <span>Cargando videos actuales...</span>
+            <span>Cargando contenido actual del sitio...</span>
           </div>
         ) : (
-          <div className="space-y-6">
-            {videos.map((video, index) => {
-              const uploadState = uploadingById[video.id];
-              const isUploadingThis = Boolean(uploadState);
-
-              return (
-                <article
-                  key={video.id}
-                  className="bg-white rounded-[1.5rem] p-6 sm:p-7 shadow-sm border border-[#4a3728]/10"
-                >
-                  {/* Cabecera de tarjeta */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[#4a3728]/10">
-                    <div className="flex items-center gap-3">
-                      <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#d4e8a0] text-[#4a3728] font-['Fraunces',_serif] font-bold text-sm">
-                        {index + 1}
-                      </span>
-                      <span className="font-medium text-sm text-[#4a3728]/80">
-                        Posición #{index + 1} en el carrusel
-                      </span>
+          <>
+            {/* PESTAÑA 1: VIDEOS HERO (gestor existente intacto) */}
+            {activeTab === "hero" && (
+              <div className="space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                  <div>
+                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#d4e8a0] text-[#4a3728] text-xs font-medium mb-3">
+                      <Film className="w-3.5 h-3.5" />
+                      Carrusel del Hero · {videos.length} de {MAX_VIDEOS} videos
                     </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => moveVideo(index, -1)}
-                        disabled={index === 0 || isSaving}
-                        aria-label={`Subir video ${index + 1}`}
-                        className="p-2 rounded-lg border border-[#4a3728]/15 text-[#4a3728] hover:bg-[#f5f2e8] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                      >
-                        <ArrowUp className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => moveVideo(index, 1)}
-                        disabled={index === videos.length - 1 || isSaving}
-                        aria-label={`Bajar video ${index + 1}`}
-                        className="p-2 rounded-lg border border-[#4a3728]/15 text-[#4a3728] hover:bg-[#f5f2e8] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                      >
-                        <ArrowDown className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => removeVideo(video.id)}
-                        disabled={videos.length <= MIN_VIDEOS || isSaving || isUploadingThis}
-                        aria-label={`Eliminar video ${index + 1}`}
-                        className="p-2 rounded-lg border border-[#c4616a]/30 text-[#c4616a] hover:bg-[#c4616a]/10 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                    <h1 className="text-3xl font-['Fraunces',_serif] font-semibold text-[#4a3728]">
+                      Gestión de videos del Hero
+                    </h1>
+                    <p className="text-[#4a3728]/75 text-sm sm:text-base mt-1.5">
+                      Se recomiendan 3 videos (mínimo {MIN_VIDEOS}, máximo {MAX_VIDEOS}). Sube
+                      archivos MP4 o WebM (máx. 100 MB / 95 MiB) y portadas JPG, PNG o WebP (máx.
+                      10 MB), o pega una URL HTTPS.
+                    </p>
+                    <p className="text-[#4a3728]/65 text-xs sm:text-sm mt-1">
+                      Recomendación: utiliza videos optimizados (&lt;25 MB) para asegurar una carga
+                      rápida en dispositivos móviles.
+                    </p>
                   </div>
 
-                  <div className="grid lg:grid-cols-12 gap-6 items-start">
-                    {/* Campos de edición */}
-                    <div className="lg:col-span-7 space-y-5">
-                      <div>
-                        <label
-                          htmlFor={`title-${video.id}`}
-                          className="block text-sm font-medium text-[#4a3728] mb-1.5"
-                        >
-                          Título del video
-                        </label>
-                        <input
-                          id={`title-${video.id}`}
-                          type="text"
-                          maxLength={160}
-                          disabled={isSaving}
-                          value={video.title}
-                          onChange={(e) => updateVideoField(video.id, "title", e.target.value)}
-                          placeholder="Ej. Campaña de turismo comunitario"
-                          className="w-full px-4 py-2.5 rounded-lg border border-[#4a3728]/20 focus:ring-2 focus:ring-[#7a8c35] focus:border-transparent outline-none bg-[#f5f2e8]/30 text-sm"
-                        />
-                      </div>
+                  <div className="flex flex-wrap gap-3">
+                    {videosSource === "fallback" && (
+                      <span className="inline-flex items-center px-3 py-1.5 rounded-lg bg-white border border-[#4a3728]/15 text-xs text-[#4a3728]/75">
+                        Videos locales por defecto (sin guardar en KV)
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={addVideo}
+                      disabled={videos.length >= MAX_VIDEOS || isSaving}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#7a8c35] text-[#7a8c35] hover:bg-[#7a8c35]/10 text-sm font-medium transition-colors disabled:opacity-40 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Agregar video
+                    </button>
+                  </div>
+                </div>
 
-                      <div>
-                        <label
-                          htmlFor={`videoUrl-${video.id}`}
-                          className="block text-sm font-medium text-[#4a3728] mb-1.5"
-                        >
-                          URL del video (MP4 / WebM)
-                        </label>
-                        <div className="flex flex-col sm:flex-row gap-2.5">
-                          <input
-                            id={`videoUrl-${video.id}`}
-                            type="text"
-                            disabled={isSaving || isUploadingThis}
-                            value={video.videoUrl}
-                            onChange={(e) => updateVideoField(video.id, "videoUrl", e.target.value)}
-                            placeholder="https://... o /videos/01.mp4"
-                            className="flex-1 px-4 py-2.5 rounded-lg border border-[#4a3728]/20 focus:ring-2 focus:ring-[#7a8c35] focus:border-transparent outline-none bg-[#f5f2e8]/30 text-sm"
-                          />
-                          <label
-                            className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#4a3728] text-[#f5f2e8] text-sm font-medium transition-colors shrink-0 ${
-                              isUploadingThis || isSaving
-                                ? "opacity-50 pointer-events-none"
-                                : "hover:bg-[#4a3728]/90 cursor-pointer"
-                            }`}
-                          >
-                            <Upload className="w-4 h-4" />
-                            <span>Subir video</span>
-                            <input
-                              type="file"
-                              accept="video/mp4,video/webm"
-                              className="hidden"
-                              disabled={isUploadingThis || isSaving}
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                e.target.value = "";
-                                void handleFileUpload(video.id, "video", file);
-                              }}
-                            />
-                          </label>
-                        </div>
-                      </div>
+                <div className="space-y-6">
+                  {videos.map((video, index) => {
+                    const videoUploadKey = `hero-video-${video.id}`;
+                    const posterUploadKey = `hero-poster-${video.id}`;
+                    const isUploadingThis =
+                      uploadingKey === videoUploadKey || uploadingKey === posterUploadKey;
 
-                      <div>
-                        <label
-                          htmlFor={`posterUrl-${video.id}`}
-                          className="block text-sm font-medium text-[#4a3728] mb-1.5"
-                        >
-                          URL de imagen de portada (opcional)
-                        </label>
-                        <div className="flex flex-col sm:flex-row gap-2.5">
-                          <input
-                            id={`posterUrl-${video.id}`}
-                            type="text"
-                            disabled={isSaving || isUploadingThis}
-                            value={video.posterUrl ?? ""}
-                            onChange={(e) =>
-                              updateVideoField(video.id, "posterUrl", e.target.value)
-                            }
-                            placeholder="https://... (JPG, PNG o WebP)"
-                            className="flex-1 px-4 py-2.5 rounded-lg border border-[#4a3728]/20 focus:ring-2 focus:ring-[#7a8c35] focus:border-transparent outline-none bg-[#f5f2e8]/30 text-sm"
-                          />
-                          <label
-                            className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-[#4a3728]/25 text-[#4a3728] text-sm font-medium transition-colors shrink-0 ${
-                              isUploadingThis || isSaving
-                                ? "opacity-50 pointer-events-none"
-                                : "hover:bg-[#f5f2e8] cursor-pointer"
-                            }`}
-                          >
-                            <ImageIcon className="w-4 h-4" />
-                            <span>Subir portada</span>
-                            <input
-                              type="file"
-                              accept="image/jpeg,image/png,image/webp"
-                              className="hidden"
-                              disabled={isUploadingThis || isSaving}
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                e.target.value = "";
-                                void handleFileUpload(video.id, "poster", file);
-                              }}
-                            />
-                          </label>
-                        </div>
-                      </div>
-
-                      {/* Indicador de subida por streaming */}
-                      {uploadState && (
-                        <div className="space-y-1.5 pt-1" role="status" aria-live="polite">
-                          <div className="flex items-center justify-between text-xs text-[#4a3728]/80">
-                            <span className="inline-flex items-center gap-1.5 truncate">
-                              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#7a8c35] shrink-0" />
-                              <span className="truncate">
-                                Subiendo {uploadState.kind === "video" ? "video" : "portada"} (
-                                {uploadState.fileName}) a R2...
-                              </span>
+                    return (
+                      <article
+                        key={video.id}
+                        className="bg-white rounded-[1.5rem] p-6 sm:p-7 shadow-sm border border-[#4a3728]/10"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[#4a3728]/10">
+                          <div className="flex items-center gap-3">
+                            <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#d4e8a0] text-[#4a3728] font-['Fraunces',_serif] font-bold text-sm">
+                              {index + 1}
+                            </span>
+                            <span className="font-medium text-sm text-[#4a3728]/80">
+                              Posición #{index + 1} en el carrusel
                             </span>
                           </div>
-                          <div className="w-full h-2 rounded-full bg-[#f5f2e8] overflow-hidden">
-                            <div className="h-full w-2/3 bg-[#7a8c35] rounded-full animate-pulse" />
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => moveVideo(index, -1)}
+                              disabled={index === 0 || isSaving}
+                              aria-label={`Subir video ${index + 1}`}
+                              className="p-2 rounded-lg border border-[#4a3728]/15 text-[#4a3728] hover:bg-[#f5f2e8] disabled:opacity-35 cursor-pointer"
+                            >
+                              <ArrowUp className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => moveVideo(index, 1)}
+                              disabled={index === videos.length - 1 || isSaving}
+                              aria-label={`Bajar video ${index + 1}`}
+                              className="p-2 rounded-lg border border-[#4a3728]/15 text-[#4a3728] hover:bg-[#f5f2e8] disabled:opacity-35 cursor-pointer"
+                            >
+                              <ArrowDown className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeVideo(video.id)}
+                              disabled={videos.length <= MIN_VIDEOS || isSaving || isUploadingThis}
+                              aria-label={`Eliminar video ${index + 1}`}
+                              className="p-2 rounded-lg border border-[#c4616a]/30 text-[#c4616a] hover:bg-[#c4616a]/10 disabled:opacity-35 cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           </div>
                         </div>
-                      )}
-                    </div>
 
-                    {/* Vista previa del video */}
-                    <div className="lg:col-span-5">
-                      <p className="text-xs font-medium text-[#4a3728]/70 mb-2">
-                        Vista previa antes de publicar
-                      </p>
-                      <div className="rounded-2xl overflow-hidden bg-[#f5f2e8] border border-[#4a3728]/10 aspect-[4/5] max-h-[300px] w-full flex items-center justify-center">
-                        {video.videoUrl.trim() ? (
-                          <video
-                            key={`${video.videoUrl}-${video.posterUrl ?? ""}`}
-                            src={video.videoUrl}
-                            poster={video.posterUrl || undefined}
-                            controls
-                            muted
-                            playsInline
-                            className="w-full h-full object-contain bg-[#4a3728]/5"
-                          />
-                        ) : (
-                          <div className="text-center p-6 text-[#4a3728]/50 text-sm">
-                            <Film className="w-8 h-8 mx-auto mb-2 opacity-60" />
-                            Sube un video o pega una URL para ver la vista previa.
+                        <div className="grid lg:grid-cols-12 gap-6 items-start">
+                          <div className="lg:col-span-7 space-y-5">
+                            <div>
+                              <label
+                                htmlFor={`title-${video.id}`}
+                                className="block text-sm font-medium text-[#4a3728] mb-1.5"
+                              >
+                                Título del video
+                              </label>
+                              <input
+                                id={`title-${video.id}`}
+                                type="text"
+                                maxLength={160}
+                                disabled={isSaving}
+                                value={video.title}
+                                onChange={(e) =>
+                                  updateVideoField(video.id, "title", e.target.value)
+                                }
+                                placeholder="Ej. Campaña de turismo comunitario"
+                                className="w-full px-4 py-2.5 rounded-lg border border-[#4a3728]/20 focus:ring-2 focus:ring-[#7a8c35] outline-none bg-[#f5f2e8]/30 text-sm"
+                              />
+                            </div>
+
+                            <div>
+                              <label
+                                htmlFor={`videoUrl-${video.id}`}
+                                className="block text-sm font-medium text-[#4a3728] mb-1.5"
+                              >
+                                URL del video (MP4 / WebM)
+                              </label>
+                              <div className="flex flex-col sm:flex-row gap-2.5">
+                                <input
+                                  id={`videoUrl-${video.id}`}
+                                  type="text"
+                                  disabled={isSaving || isUploadingThis}
+                                  value={video.videoUrl}
+                                  onChange={(e) =>
+                                    updateVideoField(video.id, "videoUrl", e.target.value)
+                                  }
+                                  placeholder="https://... o /videos/01.mp4"
+                                  className="flex-1 px-4 py-2.5 rounded-lg border border-[#4a3728]/20 focus:ring-2 focus:ring-[#7a8c35] outline-none bg-[#f5f2e8]/30 text-sm"
+                                />
+                                <label
+                                  className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#4a3728] text-[#f5f2e8] text-sm font-medium shrink-0 transition-colors ${
+                                    isUploadingThis || isSaving
+                                      ? "opacity-50 pointer-events-none"
+                                      : "hover:bg-[#4a3728]/90 cursor-pointer"
+                                  }`}
+                                >
+                                  <Upload className="w-4 h-4" />
+                                  <span>Subir video</span>
+                                  <input
+                                    type="file"
+                                    accept="video/mp4,video/webm"
+                                    className="hidden"
+                                    disabled={isUploadingThis || isSaving}
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      e.target.value = "";
+                                      void handleSharedUpload(
+                                        videoUploadKey,
+                                        "video",
+                                        file,
+                                        (url) => updateVideoField(video.id, "videoUrl", url),
+                                      );
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                            </div>
+
+                            <div>
+                              <label
+                                htmlFor={`posterUrl-${video.id}`}
+                                className="block text-sm font-medium text-[#4a3728] mb-1.5"
+                              >
+                                URL de imagen de portada (opcional)
+                              </label>
+                              <div className="flex flex-col sm:flex-row gap-2.5">
+                                <input
+                                  id={`posterUrl-${video.id}`}
+                                  type="text"
+                                  disabled={isSaving || isUploadingThis}
+                                  value={video.posterUrl ?? ""}
+                                  onChange={(e) =>
+                                    updateVideoField(video.id, "posterUrl", e.target.value)
+                                  }
+                                  placeholder="https://... (JPG, PNG o WebP)"
+                                  className="flex-1 px-4 py-2.5 rounded-lg border border-[#4a3728]/20 focus:ring-2 focus:ring-[#7a8c35] outline-none bg-[#f5f2e8]/30 text-sm"
+                                />
+                                <label
+                                  className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-[#4a3728]/25 text-[#4a3728] text-sm font-medium shrink-0 transition-colors ${
+                                    isUploadingThis || isSaving
+                                      ? "opacity-50 pointer-events-none"
+                                      : "hover:bg-[#f5f2e8] cursor-pointer"
+                                  }`}
+                                >
+                                  <ImageIcon className="w-4 h-4" />
+                                  <span>Subir portada</span>
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    className="hidden"
+                                    disabled={isUploadingThis || isSaving}
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      e.target.value = "";
+                                      void handleSharedUpload(
+                                        posterUploadKey,
+                                        "poster",
+                                        file,
+                                        (url) => updateVideoField(video.id, "posterUrl", url),
+                                      );
+                                    }}
+                                  />
+                                </label>
+                              </div>
+                            </div>
                           </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
 
-        {/* Acciones finales */}
-        <div className="bg-white rounded-[1.5rem] p-6 border border-[#4a3728]/10 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={restoreDefaultVideos}
-            disabled={isSaving || isAnyUploading}
-            className="text-sm text-[#4a3728]/70 hover:text-[#4a3728] underline underline-offset-4 disabled:opacity-40 cursor-pointer"
-          >
-            Restaurar videos locales por defecto
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSaveVideos}
-            disabled={isSaving || isAnyUploading || isLoadingVideos}
-            aria-busy={isSaving}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-lg bg-[#7a8c35] hover:bg-[#7a8c35]/90 text-[#f5f2e8] font-medium text-base transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-          >
-            {isSaving ? (
-              <>
-                <Loader2 className="w-5 h-5 animate-spin" />
-                Guardando cambios...
-              </>
-            ) : (
-              <>
-                <Save className="w-5 h-5" />
-                Guardar cambios en el sitio
-              </>
+                          <div className="lg:col-span-5">
+                            <p className="text-xs font-medium text-[#4a3728]/70 mb-2">
+                              Vista previa antes de publicar
+                            </p>
+                            <div className="rounded-2xl overflow-hidden bg-[#f5f2e8] border border-[#4a3728]/10 aspect-[4/5] max-h-[300px] w-full flex items-center justify-center">
+                              {video.videoUrl.trim() ? (
+                                <video
+                                  key={`${video.videoUrl}-${video.posterUrl ?? ""}`}
+                                  src={video.videoUrl}
+                                  poster={video.posterUrl || undefined}
+                                  controls
+                                  muted
+                                  playsInline
+                                  className="w-full h-full object-contain bg-[#4a3728]/5"
+                                />
+                              ) : (
+                                <div className="text-center p-6 text-[#4a3728]/50 text-sm">
+                                  <Film className="w-8 h-8 mx-auto mb-2 opacity-60" />
+                                  Sube un video o pega una URL para ver la vista previa.
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
             )}
-          </button>
-        </div>
+
+            {/* PESTAÑA 2: SOBRE MÍ */}
+            {activeTab === "about" && (
+              <AboutTab
+                about={siteContent.about}
+                disabled={isSaving}
+                uploadingKey={uploadingKey}
+                onChange={(about) => setSiteContent((prev) => ({ ...prev, about }))}
+                onUpload={(key, kind, file, onUrl) =>
+                  void handleSharedUpload(key, kind, file, onUrl)
+                }
+              />
+            )}
+
+            {/* PESTAÑA 3: SERVICIOS */}
+            {activeTab === "services" && (
+              <ServicesTab
+                services={siteContent.services}
+                disabled={isSaving}
+                uploadingKey={uploadingKey}
+                onChange={(services) => setSiteContent((prev) => ({ ...prev, services }))}
+                onUpload={(key, kind, file, onUrl) =>
+                  void handleSharedUpload(key, kind, file, onUrl)
+                }
+              />
+            )}
+
+            {/* PESTAÑA 4: MARCAS Y LOGOS */}
+            {activeTab === "brands" && (
+              <BrandsTab
+                brands={siteContent.brands}
+                disabled={isSaving}
+                uploadingKey={uploadingKey}
+                onChange={(brands) => setSiteContent((prev) => ({ ...prev, brands }))}
+                onUpload={(key, kind, file, onUrl) =>
+                  void handleSharedUpload(key, kind, file, onUrl)
+                }
+              />
+            )}
+
+            {/* PESTAÑA 5: PORTAFOLIO */}
+            {activeTab === "portfolio" && (
+              <PortfolioTab
+                items={siteContent.portfolio}
+                disabled={isSaving}
+                uploadingKey={uploadingKey}
+                onChange={(portfolio) => setSiteContent((prev) => ({ ...prev, portfolio }))}
+                onUpload={(key, kind, file, onUrl) =>
+                  void handleSharedUpload(key, kind, file, onUrl)
+                }
+              />
+            )}
+
+            {/* PESTAÑA 6: CONTACTO Y BLOG */}
+            {activeTab === "contact-blog" && (
+              <ContactBlogTab
+                contact={siteContent.contact}
+                blog={siteContent.blog}
+                disabled={isSaving}
+                onContactChange={(contact) => setSiteContent((prev) => ({ ...prev, contact }))}
+                onBlogChange={(blog) => setSiteContent((prev) => ({ ...prev, blog }))}
+              />
+            )}
+
+            {/* Barra inferior de guardado */}
+            <div className="bg-white rounded-[1.5rem] p-6 border border-[#4a3728]/10 flex flex-col sm:flex-row items-center justify-between gap-4">
+              {activeTab === "hero" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFeedback(null);
+                    setVideos(getOrderedHeroVideos());
+                  }}
+                  disabled={isSaving || isAnyUploading}
+                  className="text-sm text-[#4a3728]/70 hover:text-[#4a3728] underline underline-offset-4 disabled:opacity-40 cursor-pointer"
+                >
+                  Restaurar videos locales por defecto
+                </button>
+              ) : (
+                <div className="flex flex-wrap items-center gap-3">
+                  {contentSource === "default" && (
+                    <span className="text-xs px-3 py-1 rounded-lg bg-[#f5f2e8] text-[#4a3728]/75">
+                      Usando valores por defecto (aún sin guardar en KV)
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFeedback(null);
+                      setSiteContent(structuredClone(defaultSiteContent));
+                    }}
+                    disabled={isSaving || isAnyUploading}
+                    className="text-sm text-[#4a3728]/70 hover:text-[#4a3728] underline underline-offset-4 disabled:opacity-40 cursor-pointer"
+                  >
+                    Restaurar contenido por defecto
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handlePrimarySave}
+                disabled={isSaving || isAnyUploading || isLoadingData}
+                aria-busy={isSaving}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-lg bg-[#7a8c35] hover:bg-[#7a8c35]/90 text-[#f5f2e8] font-medium text-base transition-colors disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+              >
+                {isSaving ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    Guardando cambios...
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-5 h-5" />
+                    {activeTab === "hero"
+                      ? "Guardar videos en el sitio"
+                      : "Guardar cambios en el sitio"}
+                  </>
+                )}
+              </button>
+            </div>
+          </>
+        )}
       </main>
     </div>
   );

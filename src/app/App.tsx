@@ -11,6 +11,8 @@ import {
   Loader2,
   MessageCircle,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { useForm, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -18,7 +20,13 @@ import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { CONTACT_LIMITS, contactSchema, type ContactFormData } from "../schemas/contactSchema";
 import { sendContactMessage } from "../services/contactService";
 import { fetchHeroVideos, getOrderedHeroVideos, type HeroVideo } from "../data/heroVideos";
-import { BRANDS } from "../data/brands";
+import { buildWhatsAppUrl } from "../data/defaultSiteContent";
+import { SiteContentProvider, useSiteContent } from "../context/SiteContentContext";
+import {
+  PORTFOLIO_CATEGORY_META,
+  PORTFOLIO_CATEGORY_ORDER,
+  type PortfolioCategoryId,
+} from "../types/siteContent";
 import AdminPage from "../pages/AdminPage";
 
 const scrollToSection = (e: React.MouseEvent<HTMLAnchorElement>, targetId: string) => {
@@ -223,28 +231,100 @@ const Hero = () => {
 };
 
 const About = () => {
+  const { content } = useSiteContent();
+  const { photos, paragraphs } = content.about;
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+
+  useEffect(() => {
+    if (activePhotoIndex >= photos.length) {
+      setActivePhotoIndex(0);
+    }
+  }, [photos.length, activePhotoIndex]);
+
+  const activePhoto = photos[activePhotoIndex] ?? photos[0];
+
   return (
     <section id="about" className="py-20 bg-white">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid md:grid-cols-2 gap-16 items-center">
-          {/* Galería preparada para las fotografías definitivas de Aleja */}
+          {/* Galería adaptable para 1, 2 o múltiples fotografías de Aleja */}
           <div className="order-2 md:order-1">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="rounded-2xl overflow-hidden shadow-md bg-[#f5f2e8] border border-[#4a3728]/10">
+            {photos.length === 1 && activePhoto ? (
+              <div className="rounded-2xl overflow-hidden shadow-md bg-[#f5f2e8] border border-[#4a3728]/10 max-w-md mx-auto">
                 <img
-                  src="https://images.unsplash.com/photo-1602580349314-855019c66b63?auto=format&fit=crop&q=80&w=600"
-                  alt="Aleja conectando con la naturaleza — espacio preparado para retrato editorial"
-                  className="h-72 object-cover w-full"
+                  src={activePhoto.url}
+                  alt={activePhoto.alt || "Aleja"}
+                  className="w-full h-[420px] object-cover"
                 />
               </div>
-              <div className="rounded-2xl overflow-hidden shadow-md bg-[#f5f2e8] border border-[#4a3728]/10 mt-8">
-                <img
-                  src="https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?auto=format&fit=crop&q=80&w=600"
-                  alt="Aleja documentando historias ambientales — espacio preparado para fotografía personal"
-                  className="h-72 object-cover w-full"
-                />
+            ) : photos.length === 2 ? (
+              <div className="grid grid-cols-2 gap-4">
+                <div className="rounded-2xl overflow-hidden shadow-md bg-[#f5f2e8] border border-[#4a3728]/10">
+                  <img
+                    src={photos[0].url}
+                    alt={photos[0].alt || "Aleja"}
+                    className="h-72 object-cover w-full"
+                  />
+                </div>
+                <div className="rounded-2xl overflow-hidden shadow-md bg-[#f5f2e8] border border-[#4a3728]/10 mt-8">
+                  <img
+                    src={photos[1].url}
+                    alt={photos[1].alt || "Aleja"}
+                    className="h-72 object-cover w-full"
+                  />
+                </div>
               </div>
-            </div>
+            ) : activePhoto ? (
+              <div className="space-y-4">
+                <div className="relative rounded-2xl overflow-hidden shadow-md bg-[#f5f2e8] border border-[#4a3728]/10">
+                  <img
+                    src={activePhoto.url}
+                    alt={activePhoto.alt || "Aleja"}
+                    className="w-full h-80 sm:h-96 object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActivePhotoIndex((prev) => (prev - 1 + photos.length) % photos.length)
+                    }
+                    aria-label="Foto anterior"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/85 hover:bg-white text-[#4a3728] shadow-sm transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActivePhotoIndex((prev) => (prev + 1) % photos.length)}
+                    aria-label="Siguiente foto"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-white/85 hover:bg-white text-[#4a3728] shadow-sm transition-colors cursor-pointer"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-4 sm:grid-cols-5 gap-2.5">
+                  {photos.map((photo, idx) => (
+                    <button
+                      key={photo.id}
+                      type="button"
+                      onClick={() => setActivePhotoIndex(idx)}
+                      aria-label={`Ver fotografía ${idx + 1}`}
+                      className={`rounded-xl overflow-hidden h-16 border-2 transition-all cursor-pointer ${
+                        idx === activePhotoIndex
+                          ? "border-[#7a8c35] opacity-100"
+                          : "border-transparent opacity-65 hover:opacity-100"
+                      }`}
+                    >
+                      <img
+                        src={photo.url}
+                        alt={photo.alt || `Aleja ${idx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
 
           <div className="order-1 md:order-2">
@@ -252,19 +332,9 @@ const About = () => {
               Sobre mí
             </h2>
             <div className="space-y-5 text-[#4a3728]/85 text-lg leading-relaxed">
-              <p>
-                ¡Hola! Soy Aleja. Una mujer curiosa, enamorada de la naturaleza y a la que le
-                encanta aprender cosas nuevas.
-              </p>
-              <p>
-                Estudié periodismo porque creo en el poder de las historias y durante el camino
-                entendí que quería usar mi voz para visibilizar iniciativas, organizaciones y
-                experiencias que generan un impacto positivo en las personas y en el planeta.
-              </p>
-              <p>
-                Te invito a descubrir algunos de los proyectos que he tenido el privilegio de
-                acompañar, para que descubras si mi forma de comunicar es lo que estás buscando 🦋
-              </p>
+              {paragraphs.map((paragraph, idx) => (
+                <p key={idx}>{paragraph}</p>
+              ))}
             </div>
           </div>
         </div>
@@ -273,77 +343,19 @@ const About = () => {
   );
 };
 
-interface PortfolioCategory {
-  id: string;
-  title: string;
-  description: string;
-  images: { src: string; alt: string }[];
-}
-
-const PORTFOLIO_CATEGORIES: PortfolioCategory[] = [
-  {
-    id: "experiencias",
-    title: "Experiencias",
-    description:
-      "Historias que nacen al vivir un lugar. Lugares, restaurantes, turismo comunitario, naturaleza y experiencias que merecen ser contadas.",
-    images: [
-      {
-        src: "https://images.unsplash.com/photo-1602580349314-855019c66b63?auto=format&fit=crop&q=80&w=800",
-        alt: "Experiencias en naturaleza y turismo comunitario",
-      },
-    ],
-  },
-  {
-    id: "proyectos-con-impacto",
-    title: "Proyectos con impacto",
-    description:
-      "Contenido para organizaciones, empresas e iniciativas que están generando un impacto positivo.",
-    images: [
-      {
-        src: "https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?auto=format&fit=crop&q=80&w=800",
-        alt: "Proyectos ambientales y sociales con impacto positivo",
-      },
-    ],
-  },
-  {
-    id: "productos-servicios",
-    title: "Productos / Servicios",
-    description:
-      "Videos que conectan productos y servicios con las personas a través de historias cercanas.",
-    images: [
-      {
-        src: "https://images.unsplash.com/photo-1563391506244-af91a410fcc9?auto=format&fit=crop&q=80&w=800",
-        alt: "Productos y servicios sostenibles contados desde la cercanía",
-      },
-    ],
-  },
-  {
-    id: "fotografias",
-    title: "Fotografías",
-    description:
-      "Galería fotográfica con mirada humana y orgánica para territorios, experiencias y marcas con propósito.",
-    images: [
-      {
-        src: "https://images.unsplash.com/photo-1650963764655-91902eedb9bd?auto=format&fit=crop&q=80&w=600",
-        alt: "Fotografía editorial de producto sostenible",
-      },
-      {
-        src: "https://images.unsplash.com/photo-1505376191244-556f18f57eba?auto=format&fit=crop&q=80&w=600",
-        alt: "Fotografía documental en entornos naturales",
-      },
-      {
-        src: "https://images.unsplash.com/photo-1602580349314-855019c66b63?auto=format&fit=crop&q=80&w=600",
-        alt: "Fotografía de paisajes y biodiversidad",
-      },
-    ],
-  },
-];
-
 const Portfolio = () => {
+  const { content } = useSiteContent();
+  const [selectedCategory, setSelectedCategory] = useState<PortfolioCategoryId | "all">("all");
+
+  const filteredItems =
+    selectedCategory === "all"
+      ? content.portfolio
+      : content.portfolio.filter((item) => item.category === selectedCategory);
+
   return (
     <section id="portfolio" className="py-20 bg-[#f5f2e8]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center mb-16">
+        <div className="text-center mb-12">
           <h2 className="text-3xl sm:text-4xl font-['Fraunces',_serif] font-semibold text-[#4a3728] mb-4">
             Portafolio
           </h2>
@@ -353,96 +365,94 @@ const Portfolio = () => {
           </p>
         </div>
 
-        <div className="grid md:grid-cols-2 gap-8">
-          {PORTFOLIO_CATEGORIES.map((category) => (
-            <article
-              key={category.id}
-              className="bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow border border-[#4a3728]/10 group flex flex-col"
+        {/* Filtro por las 4 categorías exactas */}
+        <div className="flex flex-wrap justify-center gap-2.5 mb-8">
+          <button
+            type="button"
+            onClick={() => setSelectedCategory("all")}
+            className={`px-4 py-2 rounded-full text-sm font-medium transition-colors cursor-pointer ${
+              selectedCategory === "all"
+                ? "bg-[#7a8c35] text-[#f5f2e8]"
+                : "bg-white text-[#4a3728] border border-[#4a3728]/15 hover:bg-[#d4e8a0]/40"
+            }`}
+          >
+            Todas
+          </button>
+          {PORTFOLIO_CATEGORY_ORDER.map((categoryId) => (
+            <button
+              key={categoryId}
+              type="button"
+              onClick={() => setSelectedCategory(categoryId)}
+              className={`px-4 py-2 rounded-full text-sm font-medium transition-colors cursor-pointer ${
+                selectedCategory === categoryId
+                  ? "bg-[#7a8c35] text-[#f5f2e8]"
+                  : "bg-white text-[#4a3728] border border-[#4a3728]/15 hover:bg-[#d4e8a0]/40"
+              }`}
             >
-              {category.images.length > 1 ? (
-                <div className="grid grid-cols-3 gap-1 h-56 overflow-hidden bg-[#f5f2e8]">
-                  {category.images.map((img, idx) => (
-                    <div key={idx} className="overflow-hidden h-full">
-                      <img
-                        src={img.src}
-                        alt={img.alt}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      />
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="relative h-56 overflow-hidden bg-[#f5f2e8]">
-                  <img
-                    src={category.images[0].src}
-                    alt={category.images[0].alt}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  />
-                </div>
-              )}
-
-              <div className="p-7 flex flex-col flex-grow">
-                <h3 className="text-2xl font-['Fraunces',_serif] font-semibold text-[#4a3728] mb-3">
-                  {category.title}
-                </h3>
-                <p className="text-[#4a3728]/80 leading-relaxed">{category.description}</p>
-              </div>
-            </article>
+              {PORTFOLIO_CATEGORY_META[categoryId].label}
+            </button>
           ))}
         </div>
+
+        {selectedCategory !== "all" && (
+          <p className="text-center text-[#4a3728]/80 max-w-2xl mx-auto text-base mb-10">
+            {PORTFOLIO_CATEGORY_META[selectedCategory].description}
+          </p>
+        )}
+
+        {filteredItems.length === 0 ? (
+          <div className="bg-white rounded-2xl p-10 text-center border border-[#4a3728]/10 text-[#4a3728]/70">
+            Aún no hay elementos publicados en esta categoría.
+          </div>
+        ) : (
+          <div className="grid md:grid-cols-2 gap-8">
+            {filteredItems.map((item) => (
+              <article
+                key={item.id}
+                className="bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow border border-[#4a3728]/10 group flex flex-col"
+              >
+                <div className="relative h-60 overflow-hidden bg-[#4a3728]/5">
+                  {item.mediaType === "video" ? (
+                    <video
+                      src={item.mediaUrl}
+                      poster={item.posterUrl || undefined}
+                      controls
+                      muted
+                      playsInline
+                      className="w-full h-full object-contain bg-[#4a3728]/10"
+                    />
+                  ) : (
+                    <img
+                      src={item.mediaUrl}
+                      alt={item.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                  )}
+                  <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-white/90 backdrop-blur-sm text-xs font-medium text-[#7a8c35]">
+                    {PORTFOLIO_CATEGORY_META[item.category].label}
+                  </span>
+                </div>
+
+                <div className="p-7 flex flex-col flex-grow">
+                  <h3 className="text-2xl font-['Fraunces',_serif] font-semibold text-[#4a3728] mb-3">
+                    {item.title}
+                  </h3>
+                  {item.description && (
+                    <p className="text-[#4a3728]/80 leading-relaxed">{item.description}</p>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );
 };
 
-interface ServiceItem {
-  id: string;
-  title: string;
-  description: string;
-  imageUrl: string;
-  imageAlt: string;
-}
-
-const SERVICES: ServiceItem[] = [
-  {
-    id: "colaboraciones-redes",
-    title: "Colaboraciones para redes sociales",
-    description:
-      "Creación de contenido para mi comunidad en donde desarrollo historias auténticas que conectan tu marca con una audiencia interesada en sostenibilidad, bienestar y experiencias con propósito.",
-    imageUrl:
-      "https://images.unsplash.com/photo-1563391506244-af91a410fcc9?auto=format&fit=crop&q=80&w=800",
-    imageAlt: "Fotografía de producto sostenible para colaboraciones en redes sociales",
-  },
-  {
-    id: "contenido-ugc",
-    title: "Contenido UGC",
-    description:
-      "Videos creados exclusivamente para los canales digitales de tu marca, pensados para conectar con tu audiencia desde la cercanía.",
-    imageUrl:
-      "https://images.unsplash.com/photo-1650963764655-91902eedb9bd?auto=format&fit=crop&q=80&w=800",
-    imageAlt: "Fotografía cercana para creación de contenido UGC",
-  },
-  {
-    id: "cobertura-fotografica-audiovisual",
-    title: "Cobertura fotográfica y audiovisual",
-    description:
-      "Fotografía y video para experiencias, destinos, eventos, proyectos y marcas que buscan comunicar desde una mirada humana.",
-    imageUrl:
-      "https://images.unsplash.com/photo-1602580349314-855019c66b63?auto=format&fit=crop&q=80&w=800",
-    imageAlt: "Fotografía de naturaleza y territorios para cobertura fotográfica y audiovisual",
-  },
-  {
-    id: "embajadora-de-marca",
-    title: "Embajadora de marca",
-    description:
-      "Colaboraciones a largo plazo con marcas y organizaciones cuyos valores resuenan con mi propósito y mi comunidad.",
-    imageUrl:
-      "https://images.unsplash.com/photo-1505376191244-556f18f57eba?auto=format&fit=crop&q=80&w=800",
-    imageAlt: "Fotografía editorial de moda y estilo de vida consciente para embajadora de marca",
-  },
-];
-
 const Services = () => {
+  const { content } = useSiteContent();
+
   return (
     <section id="services" className="py-20 bg-[#4a3728] text-[#f5f2e8]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -457,7 +467,7 @@ const Services = () => {
         </div>
 
         <div className="grid md:grid-cols-2 gap-8">
-          {SERVICES.map((service) => (
+          {content.services.map((service) => (
             <article
               key={service.id}
               className="bg-white/5 border border-[#d4e8a0]/20 rounded-2xl overflow-hidden flex flex-col group"
@@ -465,7 +475,7 @@ const Services = () => {
               <div className="aspect-[16/10] w-full overflow-hidden bg-black/20">
                 <img
                   src={service.imageUrl}
-                  alt={service.imageAlt}
+                  alt={service.title}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
               </div>
@@ -484,6 +494,8 @@ const Services = () => {
 };
 
 const Brands = () => {
+  const { content } = useSiteContent();
+
   return (
     <section id="brands" className="py-20 bg-white">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -498,24 +510,43 @@ const Brands = () => {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-          {BRANDS.map((brand) => (
-            <div
-              key={brand.id}
-              className="bg-[#f5f2e8] border border-[#4a3728]/12 rounded-xl px-4 py-5 flex items-center justify-center text-center min-h-[84px] hover:border-[#7a8c35]/50 transition-colors"
-            >
-              {brand.logoUrl ? (
-                <img
-                  src={brand.logoUrl}
-                  alt={brand.name}
-                  className="max-h-10 w-auto object-contain"
-                />
-              ) : (
-                <span className="font-['Fraunces',_serif] text-xs sm:text-sm font-semibold tracking-wider text-[#4a3728]">
-                  {brand.name}
-                </span>
-              )}
-            </div>
-          ))}
+          {content.brands.map((brand) => {
+            const cardInner = brand.logoUrl ? (
+              <img
+                src={brand.logoUrl}
+                alt={brand.name}
+                className="max-h-11 max-w-full w-auto object-contain"
+              />
+            ) : (
+              <span className="font-['Fraunces',_serif] text-xs sm:text-sm font-semibold tracking-wider text-[#4a3728]">
+                {brand.name}
+              </span>
+            );
+
+            const cardClasses =
+              "bg-[#f5f2e8] border border-[#4a3728]/12 rounded-xl px-4 py-5 flex items-center justify-center text-center min-h-[88px] hover:border-[#7a8c35]/50 transition-colors";
+
+            if (brand.websiteUrl && /^https?:\/\//i.test(brand.websiteUrl)) {
+              return (
+                <a
+                  key={brand.id}
+                  href={brand.websiteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={brand.name}
+                  className={cardClasses}
+                >
+                  {cardInner}
+                </a>
+              );
+            }
+
+            return (
+              <div key={brand.id} className={cardClasses}>
+                {cardInner}
+              </div>
+            );
+          })}
         </div>
       </div>
     </section>
@@ -523,22 +554,21 @@ const Brands = () => {
 };
 
 const Blog = () => {
+  const { content } = useSiteContent();
+  const { underConstruction, title, message } = content.blog;
+
   return (
     <section id="blog" className="py-20 bg-[#f5f2e8]">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="bg-white rounded-[2rem] p-8 md:p-12 shadow-sm border border-[#4a3728]/10 text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#d4e8a0] text-[#4a3728] text-sm font-medium mb-5">
             <BookOpen className="w-4 h-4" />
-            Próximamente · En construcción
+            {underConstruction ? "Próximamente · En construcción" : "Historias y artículos"}
           </div>
           <h2 className="text-3xl sm:text-4xl font-['Fraunces',_serif] font-semibold text-[#4a3728] mb-4">
-            Blog
+            {title}
           </h2>
-          <p className="text-[#4a3728]/80 max-w-xl mx-auto text-lg leading-relaxed">
-            Estoy preparando este espacio para compartir historias, crónicas y artículos sobre
-            naturaleza, sostenibilidad y proyectos con impacto positivo. ¡Muy pronto estará
-            disponible!
-          </p>
+          <p className="text-[#4a3728]/80 max-w-xl mx-auto text-lg leading-relaxed">{message}</p>
         </div>
       </div>
     </section>
@@ -547,12 +577,11 @@ const Blog = () => {
 
 const SILENT_SUCCESS_MESSAGE = "¡Mensaje enviado! Me pondré en contacto pronto contigo.";
 const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "";
-const WHATSAPP_NUMBER = import.meta.env.VITE_WHATSAPP_NUMBER || "573000000000";
-const WHATSAPP_MESSAGE =
-  "Hola Aleja. Mi nombre es (dime tu nombre). Vi tu página web y me gustaría conversar sobre una posible colaboración.";
-const WHATSAPP_URL = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(WHATSAPP_MESSAGE)}`;
 
 const Contact = () => {
+  const { content } = useSiteContent();
+  const whatsappUrl = buildWhatsAppUrl(content.contact);
+
   const [submitFeedback, setSubmitFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -598,7 +627,6 @@ const Contact = () => {
   const onSubmit = async (data: ContactFormData) => {
     setSubmitFeedback(null);
 
-    // Si el campo honeypot llega relleno, simulamos éxito sin enviar petición al servidor
     if (data.companyWebsite && data.companyWebsite.trim().length > 0) {
       handleSilentBotSuccess();
       return;
@@ -630,7 +658,6 @@ const Contact = () => {
         message: result.error,
       });
     } finally {
-      // Los tokens de Turnstile son de un solo uso: reiniciar tras cada intento
       resetTurnstile();
     }
   };
@@ -667,7 +694,7 @@ const Contact = () => {
           {/* Botón principal de WhatsApp */}
           <div className="flex justify-center mb-10">
             <a
-              href={WHATSAPP_URL}
+              href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center justify-center gap-3 px-8 py-4 rounded-lg bg-[#7a8c35] hover:bg-[#7a8c35]/90 text-[#f5f2e8] font-medium text-base shadow-sm transition-colors"
@@ -888,11 +915,19 @@ const Footer = () => {
           </div>
 
           <div className="flex space-x-6">
-            <a href="#contact" onClick={(e) => scrollToSection(e, "contact")} className="hover:text-[#d4e8a0] transition-colors">
+            <a
+              href="#contact"
+              onClick={(e) => scrollToSection(e, "contact")}
+              className="hover:text-[#d4e8a0] transition-colors"
+            >
               <span className="sr-only">Instagram</span>
               <Instagram className="w-6 h-6" />
             </a>
-            <a href="#contact" onClick={(e) => scrollToSection(e, "contact")} className="hover:text-[#d4e8a0] transition-colors">
+            <a
+              href="#contact"
+              onClick={(e) => scrollToSection(e, "contact")}
+              className="hover:text-[#d4e8a0] transition-colors"
+            >
               <span className="sr-only">LinkedIn</span>
               <Linkedin className="w-6 h-6" />
             </a>
@@ -910,6 +945,8 @@ const Footer = () => {
 };
 
 const PortfolioPage = () => {
+  const { content } = useSiteContent();
+
   return (
     <div className="min-h-screen bg-[#f5f2e8] text-[#4a3728] font-['Poppins',_sans-serif] p-4 md:p-12">
       <div className="max-w-6xl mx-auto">
@@ -931,22 +968,36 @@ const PortfolioPage = () => {
         </header>
 
         <div className="grid md:grid-cols-2 gap-8">
-          {PORTFOLIO_CATEGORIES.map((category) => (
+          {content.portfolio.map((item) => (
             <article
-              key={category.id}
+              key={item.id}
               className="bg-white rounded-[2rem] overflow-hidden shadow-sm border border-[#4a3728]/10 p-6 flex flex-col"
             >
               <div className="aspect-video bg-[#4a3728]/5 rounded-xl overflow-hidden mb-6">
-                <img
-                  src={category.images[0].src}
-                  alt={category.images[0].alt}
-                  className="w-full h-full object-cover"
-                />
+                {item.mediaType === "video" ? (
+                  <video
+                    src={item.mediaUrl}
+                    poster={item.posterUrl || undefined}
+                    controls
+                    muted
+                    playsInline
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <img
+                    src={item.mediaUrl}
+                    alt={item.title}
+                    className="w-full h-full object-cover"
+                  />
+                )}
               </div>
+              <span className="inline-block self-start px-3 py-1 rounded-full bg-[#d4e8a0] text-[#4a3728] text-xs font-medium mb-3">
+                {PORTFOLIO_CATEGORY_META[item.category].label}
+              </span>
               <h2 className="text-2xl font-['Fraunces',_serif] font-semibold text-[#4a3728] mb-3">
-                {category.title}
+                {item.title}
               </h2>
-              <p className="text-[#4a3728]/75 leading-relaxed">{category.description}</p>
+              <p className="text-[#4a3728]/75 leading-relaxed">{item.description}</p>
             </article>
           ))}
         </div>
@@ -963,22 +1014,28 @@ export default function App() {
   }
 
   if (normalizedPath === "/portafolio") {
-    return <PortfolioPage />;
+    return (
+      <SiteContentProvider>
+        <PortfolioPage />
+      </SiteContentProvider>
+    );
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f2e8] selection:bg-[#d4e8a0] selection:text-[#4a3728] font-['Poppins',_sans-serif] text-[#4a3728]">
-      <Navbar />
-      <main>
-        <Hero />
-        <About />
-        <Portfolio />
-        <Services />
-        <Brands />
-        <Blog />
-        <Contact />
-      </main>
-      <Footer />
-    </div>
+    <SiteContentProvider>
+      <div className="min-h-screen bg-[#f5f2e8] selection:bg-[#d4e8a0] selection:text-[#4a3728] font-['Poppins',_sans-serif] text-[#4a3728]">
+        <Navbar />
+        <main>
+          <Hero />
+          <About />
+          <Portfolio />
+          <Services />
+          <Brands />
+          <Blog />
+          <Contact />
+        </main>
+        <Footer />
+      </div>
+    </SiteContentProvider>
   );
 }
