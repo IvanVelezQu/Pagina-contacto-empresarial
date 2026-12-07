@@ -13,6 +13,10 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  Volume2,
+  X,
+  Headphones,
+  ExternalLink,
 } from "lucide-react";
 import { useForm, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -36,6 +40,20 @@ const scrollToSection = (e: React.MouseEvent<HTMLAnchorElement>, targetId: strin
     targetElement.scrollIntoView({ behavior: "smooth" });
   }
 };
+
+const SpotifyIcon = ({ className = "w-5 h-5" }: { className?: string }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    aria-hidden="true"
+    className={className}
+  >
+    <path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424a.623.623 0 0 1-.857.207c-2.348-1.435-5.304-1.76-8.785-.964a.623.623 0 1 1-.277-1.215c3.809-.87 7.076-.496 9.712 1.115a.624.624 0 0 1 .207.857zm1.224-2.722a.78.78 0 0 1-1.072.257c-2.687-1.652-6.785-2.131-9.965-1.166a.78.78 0 0 1-.973-.519.781.781 0 0 1 .519-.972c3.632-1.102 8.147-.568 11.234 1.328a.78.78 0 0 1 .257 1.072zm.105-2.835C14.692 8.95 9.375 8.775 6.297 9.71a.937.937 0 1 1-.543-1.793c3.532-1.072 9.404-.865 13.115 1.338a.937.937 0 0 1-.954 1.612z" />
+  </svg>
+);
+
+const isHttpUrl = (url: string | undefined): url is string =>
+  Boolean(url && /^https?:\/\//i.test(url.trim()));
 
 const Navbar = () => {
   return (
@@ -90,7 +108,7 @@ const Navbar = () => {
               onClick={(e) => scrollToSection(e, "blog")}
               className="text-sm font-medium text-[#4a3728]/70 hover:text-[#7a8c35] transition-colors"
             >
-              Blog
+              Blog & Podcast
             </a>
             <a
               href="#contact"
@@ -109,7 +127,11 @@ const Navbar = () => {
 const Hero = () => {
   const [videos, setVideos] = useState<HeroVideo[]>(() => getOrderedHeroVideos());
   const [currentVideo, setCurrentVideo] = useState(0);
+  const [modalVideoIndex, setModalVideoIndex] = useState<number | null>(null);
   const videoRefs = useRef<(HTMLVideoElement | null)[]>([]);
+
+  const isModalOpen = modalVideoIndex !== null;
+  const activeModalVideo = isModalOpen ? videos[modalVideoIndex] ?? null : null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -126,20 +148,87 @@ const Hero = () => {
     return () => controller.abort();
   }, []);
 
+  // Pausa el cambio automático del carrusel mientras el modal está abierto
   useEffect(() => {
-    if (videos.length <= 1) return;
+    if (videos.length <= 1 || isModalOpen) return;
     const timer = setInterval(() => {
       setCurrentVideo((prev) => (prev + 1) % videos.length);
     }, 12000);
     return () => clearInterval(timer);
-  }, [videos.length]);
+  }, [videos.length, isModalOpen]);
+
+  // Pausa los videos de fondo al abrir el modal y los reanuda al cerrar
+  useEffect(() => {
+    if (isModalOpen) {
+      videoRefs.current.forEach((el) => {
+        if (el && !el.paused) {
+          el.pause();
+        }
+      });
+      return;
+    }
+
+    const activeBgVideo = videoRefs.current[currentVideo];
+    if (activeBgVideo) {
+      activeBgVideo.play().catch(() => {
+        // Ignorar bloqueo de autoplay si el navegador lo restringe
+      });
+    }
+  }, [isModalOpen, currentVideo]);
 
   useEffect(() => {
+    if (isModalOpen) return;
     const activeVideo = videoRefs.current[currentVideo];
     if (activeVideo) {
       activeVideo.currentTime = 0;
     }
-  }, [currentVideo]);
+  }, [currentVideo, isModalOpen]);
+
+  // Bloquear scroll del body y habilitar teclado (Escape / flechas) mientras el modal está abierto
+  useEffect(() => {
+    if (!isModalOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setModalVideoIndex(null);
+      } else if (event.key === "ArrowLeft" && videos.length > 1) {
+        setModalVideoIndex((prev) => {
+          if (prev === null) return null;
+          const next = (prev - 1 + videos.length) % videos.length;
+          setCurrentVideo(next);
+          return next;
+        });
+      } else if (event.key === "ArrowRight" && videos.length > 1) {
+        setModalVideoIndex((prev) => {
+          if (prev === null) return null;
+          const next = (prev + 1) % videos.length;
+          setCurrentVideo(next);
+          return next;
+        });
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isModalOpen, videos.length]);
+
+  const closeModal = () => setModalVideoIndex(null);
+
+  const navigateModalVideo = (direction: -1 | 1) => {
+    if (videos.length <= 1) return;
+    setModalVideoIndex((prev) => {
+      if (prev === null) return null;
+      const next = (prev + direction + videos.length) % videos.length;
+      setCurrentVideo(next);
+      return next;
+    });
+  };
 
   return (
     <section className="relative pt-32 pb-20 lg:pt-44 lg:pb-28 bg-[#f5f2e8] overflow-hidden">
@@ -177,7 +266,7 @@ const Hero = () => {
             </div>
           </div>
 
-          {/* Carrusel de Videos desacoplado */}
+          {/* Carrusel de Videos desacoplado con apertura en Lightbox con audio */}
           <div>
             <p className="relative z-20 text-sm sm:text-base font-medium text-[#4a3728]/85 mb-8">
               Algunas historias que he tenido el privilegio de contar:
@@ -185,7 +274,19 @@ const Hero = () => {
             <div className="relative">
               <div className="absolute inset-0 bg-[#d4e8a0] rounded-[2rem] transform rotate-3 scale-105 transition-transform duration-500 hover:rotate-6"></div>
 
-              <div className="relative rounded-[2rem] overflow-hidden w-full h-[500px] shadow-xl z-10 bg-[#4a3728]/10">
+              <div
+                onClick={() => setModalVideoIndex(currentVideo)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setModalVideoIndex(currentVideo);
+                  }
+                }}
+                aria-label="Abrir video completo con audio"
+                className="relative rounded-[2rem] overflow-hidden w-full h-[500px] shadow-xl z-10 bg-[#4a3728]/10 cursor-pointer group"
+              >
                 <div
                   className="flex h-full transition-transform duration-1000 ease-in-out"
                   style={{ transform: `translateX(-${currentVideo * 100}%)` }}
@@ -208,12 +309,24 @@ const Hero = () => {
                   ))}
                 </div>
 
-                <div className="absolute bottom-6 left-0 right-0 flex justify-center gap-2">
+                {/* Indicador flotante sutil para abrir el video con audio */}
+                <div className="pointer-events-none absolute top-4 right-4 z-20 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#4a3728]/75 backdrop-blur-sm text-[#f5f2e8] text-xs font-medium shadow-md transition-transform duration-300 group-hover:scale-105">
+                  <Volume2 className="w-3.5 h-3.5 text-[#d4e8a0]" aria-hidden="true" />
+                  <span>Ver completo con audio</span>
+                </div>
+
+                <div
+                  className="absolute bottom-6 left-0 right-0 flex justify-center gap-2 z-20"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   {videos.map((vid, idx) => (
                     <button
                       key={vid.id}
                       type="button"
-                      onClick={() => setCurrentVideo(idx)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCurrentVideo(idx);
+                      }}
                       aria-label={`Ver ${vid.title}`}
                       className={`h-2 rounded-full transition-all duration-500 cursor-pointer ${
                         currentVideo === idx ? "w-8 bg-white" : "w-2 bg-white/50 hover:bg-white/80"
@@ -226,6 +339,105 @@ const Hero = () => {
           </div>
         </div>
       </div>
+
+      {/* Modal Lightbox con audio activado */}
+      {isModalOpen && activeModalVideo && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeModalVideo.title}
+          onClick={closeModal}
+        >
+          <div
+            className="relative flex flex-col items-center max-w-[94vw]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Cabecera del modal: título + botón cerrar */}
+            <div className="w-full flex items-center justify-between gap-4 mb-3 px-1 text-[#f5f2e8]">
+              <div className="min-w-0">
+                <p className="font-['Fraunces',_serif] text-base sm:text-lg font-semibold truncate">
+                  {activeModalVideo.title}
+                </p>
+                {videos.length > 1 && (
+                  <p className="text-xs text-[#f5f2e8]/65">
+                    Video {(modalVideoIndex ?? 0) + 1} de {videos.length}
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={closeModal}
+                aria-label="Cerrar video"
+                className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-[#f5f2e8] transition-colors shrink-0 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Contenedor del video + flechas discretas */}
+            <div className="relative flex items-center justify-center">
+              {videos.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => navigateModalVideo(-1)}
+                  aria-label="Video anterior"
+                  className="hidden sm:flex items-center justify-center mr-3 p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-[#f5f2e8] transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-6 h-6" />
+                </button>
+              )}
+
+              <video
+                key={activeModalVideo.id}
+                src={activeModalVideo.videoUrl}
+                poster={activeModalVideo.posterUrl || undefined}
+                controls
+                autoPlay
+                muted={false}
+                playsInline
+                className="max-h-[85vh] w-auto max-w-[92vw] rounded-2xl shadow-2xl bg-black"
+              />
+
+              {videos.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => navigateModalVideo(1)}
+                  aria-label="Siguiente video"
+                  className="hidden sm:flex items-center justify-center ml-3 p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-[#f5f2e8] transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-6 h-6" />
+                </button>
+              )}
+            </div>
+
+            {/* Navegación móvil discreta */}
+            {videos.length > 1 && (
+              <div className="flex sm:hidden items-center gap-4 mt-3">
+                <button
+                  type="button"
+                  onClick={() => navigateModalVideo(-1)}
+                  aria-label="Video anterior"
+                  className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-[#f5f2e8] text-xs font-medium cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  Anterior
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateModalVideo(1)}
+                  aria-label="Siguiente video"
+                  className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-[#f5f2e8] text-xs font-medium cursor-pointer"
+                >
+                  Siguiente
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 };
@@ -556,19 +768,75 @@ const Brands = () => {
 const Blog = () => {
   const { content } = useSiteContent();
   const { underConstruction, title, message } = content.blog;
+  const { podcast } = content;
+  const hasSpotifyLink = isHttpUrl(podcast.spotifyUrl);
 
   return (
     <section id="blog" className="py-20 bg-[#f5f2e8]">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-white rounded-[2rem] p-8 md:p-12 shadow-sm border border-[#4a3728]/10 text-center">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#d4e8a0] text-[#4a3728] text-sm font-medium mb-5">
-            <BookOpen className="w-4 h-4" />
-            {underConstruction ? "Próximamente · En construcción" : "Historias y artículos"}
-          </div>
-          <h2 className="text-3xl sm:text-4xl font-['Fraunces',_serif] font-semibold text-[#4a3728] mb-4">
-            {title}
-          </h2>
-          <p className="text-[#4a3728]/80 max-w-xl mx-auto text-lg leading-relaxed">{message}</p>
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div
+          className={
+            podcast.enabled
+              ? "grid md:grid-cols-2 gap-6 items-stretch"
+              : "max-w-3xl mx-auto"
+          }
+        >
+          {/* Tarjeta Podcast (Spotify) */}
+          {podcast.enabled && (
+            <article className="bg-white rounded-[2rem] p-8 md:p-10 shadow-sm border border-[#4a3728]/10 flex flex-col justify-between">
+              <div>
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#d4e8a0] text-[#4a3728] text-sm font-medium mb-5">
+                  <Headphones className="w-4 h-4 text-[#7a8c35]" aria-hidden="true" />
+                  <span>Podcast · Spotify</span>
+                </div>
+                <h2 className="text-3xl font-['Fraunces',_serif] font-semibold text-[#4a3728] mb-4">
+                  {podcast.title}
+                </h2>
+                <p className="text-[#4a3728]/80 text-base sm:text-lg leading-relaxed mb-8">
+                  {podcast.description}
+                </p>
+              </div>
+
+              <div>
+                {hasSpotifyLink ? (
+                  <a
+                    href={podcast.spotifyUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-lg bg-[#7a8c35] hover:bg-[#7a8c35]/90 text-[#f5f2e8] font-medium text-base transition-colors"
+                  >
+                    <SpotifyIcon className="w-5 h-5" />
+                    <span>Escuchar en Spotify</span>
+                    <ExternalLink className="w-4 h-4 opacity-85" aria-hidden="true" />
+                  </a>
+                ) : (
+                  <span
+                    aria-disabled="true"
+                    className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-lg bg-[#f5f2e8] border border-[#4a3728]/15 text-[#4a3728]/60 font-medium text-base cursor-not-allowed select-none"
+                  >
+                    <SpotifyIcon className="w-5 h-5 text-[#7a8c35]/70" />
+                    <span>Muy pronto en Spotify</span>
+                  </span>
+                )}
+              </div>
+            </article>
+          )}
+
+          {/* Tarjeta Blog */}
+          <article className="bg-white rounded-[2rem] p-8 md:p-10 shadow-sm border border-[#4a3728]/10 flex flex-col justify-between">
+            <div>
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#d4e8a0] text-[#4a3728] text-sm font-medium mb-5">
+                <BookOpen className="w-4 h-4 text-[#7a8c35]" aria-hidden="true" />
+                <span>
+                  {underConstruction ? "Blog · En construcción" : "Historias y artículos"}
+                </span>
+              </div>
+              <h2 className="text-3xl font-['Fraunces',_serif] font-semibold text-[#4a3728] mb-4">
+                {title}
+              </h2>
+              <p className="text-[#4a3728]/80 text-base sm:text-lg leading-relaxed">{message}</p>
+            </div>
+          </article>
         </div>
       </div>
     </section>
@@ -903,6 +1171,9 @@ const Contact = () => {
 };
 
 const Footer = () => {
+  const { content } = useSiteContent();
+  const { social, podcast } = content;
+
   return (
     <footer className="bg-[#4a3728] text-[#f5f2e8] py-12 border-t border-black/10">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -914,23 +1185,46 @@ const Footer = () => {
             </span>
           </div>
 
-          <div className="flex space-x-6">
-            <a
-              href="#contact"
-              onClick={(e) => scrollToSection(e, "contact")}
-              className="hover:text-[#d4e8a0] transition-colors"
-            >
-              <span className="sr-only">Instagram</span>
-              <Instagram className="w-6 h-6" />
-            </a>
-            <a
-              href="#contact"
-              onClick={(e) => scrollToSection(e, "contact")}
-              className="hover:text-[#d4e8a0] transition-colors"
-            >
-              <span className="sr-only">LinkedIn</span>
-              <Linkedin className="w-6 h-6" />
-            </a>
+          <div className="flex flex-wrap items-center justify-center gap-6">
+            {isHttpUrl(social.instagramUrl) && (
+              <a
+                href={social.instagramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Seguir en Instagram"
+                aria-label="Instagram de aleja_econsciente"
+                className="inline-flex items-center gap-2 text-sm text-[#f5f2e8]/90 hover:text-[#d4e8a0] transition-colors"
+              >
+                <Instagram className="w-5 h-5" aria-hidden="true" />
+                <span>Instagram</span>
+              </a>
+            )}
+            {isHttpUrl(social.linkedinUrl) && (
+              <a
+                href={social.linkedinUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Conectar en LinkedIn"
+                aria-label="LinkedIn de Mónica Alejandra Jiménez Ome"
+                className="inline-flex items-center gap-2 text-sm text-[#f5f2e8]/90 hover:text-[#d4e8a0] transition-colors"
+              >
+                <Linkedin className="w-5 h-5" aria-hidden="true" />
+                <span>LinkedIn</span>
+              </a>
+            )}
+            {isHttpUrl(podcast.spotifyUrl) && (
+              <a
+                href={podcast.spotifyUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Escuchar podcast en Spotify"
+                aria-label="Podcast de aleja_econsciente en Spotify"
+                className="inline-flex items-center gap-2 text-sm text-[#f5f2e8]/90 hover:text-[#d4e8a0] transition-colors"
+              >
+                <SpotifyIcon className="w-5 h-5" />
+                <span>Spotify</span>
+              </a>
+            )}
           </div>
         </div>
         <div className="mt-8 pt-8 border-t border-[#f5f2e8]/10 text-center text-sm text-[#f5f2e8]/60">

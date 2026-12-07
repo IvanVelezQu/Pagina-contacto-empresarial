@@ -7,6 +7,10 @@ export const DEFAULT_WHATSAPP_NUMBER =
 export const DEFAULT_WHATSAPP_MESSAGE =
   "Hola Aleja. Mi nombre es (dime tu nombre). Vi tu página web y me gustaría conversar sobre una posible colaboración.";
 
+export const DEFAULT_INSTAGRAM_URL = "https://www.instagram.com/aleja_econsciente/";
+export const DEFAULT_LINKEDIN_URL =
+  "https://www.linkedin.com/in/m%C3%B3nica-alejandra-jim%C3%A9nez-ome";
+
 export const defaultSiteContent: SiteContent = {
   about: {
     photos: [
@@ -134,6 +138,17 @@ export const defaultSiteContent: SiteContent = {
     message:
       "Estoy preparando este espacio para compartir historias, crónicas y artículos sobre naturaleza, sostenibilidad y proyectos con impacto positivo. ¡Muy pronto estará disponible!",
   },
+  social: {
+    instagramUrl: DEFAULT_INSTAGRAM_URL,
+    linkedinUrl: DEFAULT_LINKEDIN_URL,
+  },
+  podcast: {
+    enabled: true,
+    title: "Escucha nuestras historias",
+    description:
+      "Conversaciones cercanas sobre sostenibilidad, naturaleza e iniciativas con impacto positivo.",
+    spotifyUrl: "",
+  },
 };
 
 export function mergeWithDefaultSiteContent(
@@ -240,6 +255,37 @@ export function mergeWithDefaultSiteContent(
         : defaultSiteContent.blog.message,
   };
 
+  const social = {
+    instagramUrl:
+      typeof incoming.social?.instagramUrl === "string"
+        ? incoming.social.instagramUrl.trim()
+        : defaultSiteContent.social.instagramUrl,
+    linkedinUrl:
+      typeof incoming.social?.linkedinUrl === "string"
+        ? incoming.social.linkedinUrl.trim()
+        : defaultSiteContent.social.linkedinUrl,
+  };
+
+  const podcast = {
+    enabled:
+      typeof incoming.podcast?.enabled === "boolean"
+        ? incoming.podcast.enabled
+        : defaultSiteContent.podcast.enabled,
+    title:
+      typeof incoming.podcast?.title === "string" && incoming.podcast.title.trim().length > 0
+        ? incoming.podcast.title.trim()
+        : defaultSiteContent.podcast.title,
+    description:
+      typeof incoming.podcast?.description === "string" &&
+      incoming.podcast.description.trim().length > 0
+        ? incoming.podcast.description.trim()
+        : defaultSiteContent.podcast.description,
+    spotifyUrl:
+      typeof incoming.podcast?.spotifyUrl === "string"
+        ? incoming.podcast.spotifyUrl.trim()
+        : defaultSiteContent.podcast.spotifyUrl,
+  };
+
   return {
     about: {
       photos: aboutPhotos.length > 0 ? aboutPhotos : structuredClone(defaultSiteContent.about.photos),
@@ -251,6 +297,8 @@ export function mergeWithDefaultSiteContent(
     brands,
     contact,
     blog,
+    social,
+    podcast,
   };
 }
 

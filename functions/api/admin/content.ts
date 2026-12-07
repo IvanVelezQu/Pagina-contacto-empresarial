@@ -123,6 +123,20 @@ const siteContentSchema = z.object({
     title: z.string().trim().min(1, "El título del blog es obligatorio.").max(120),
     message: z.string().trim().min(1, "El mensaje del blog es obligatorio.").max(1500),
   }),
+  social: z
+    .object({
+      instagramUrl: optionalSafeExternalUrlSchema,
+      linkedinUrl: optionalSafeExternalUrlSchema,
+    })
+    .optional(),
+  podcast: z
+    .object({
+      enabled: z.boolean(),
+      title: z.string().trim().min(1, "El título del podcast es obligatorio.").max(140),
+      description: z.string().trim().max(600).default(""),
+      spotifyUrl: optionalSafeExternalUrlSchema,
+    })
+    .optional(),
 });
 
 export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
@@ -211,6 +225,24 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
         })),
       contact: data.contact,
       blog: data.blog,
+      ...(data.social
+        ? {
+            social: {
+              instagramUrl: data.social.instagramUrl ?? "",
+              linkedinUrl: data.social.linkedinUrl ?? "",
+            },
+          }
+        : {}),
+      ...(data.podcast
+        ? {
+            podcast: {
+              enabled: data.podcast.enabled,
+              title: data.podcast.title,
+              description: data.podcast.description ?? "",
+              spotifyUrl: data.podcast.spotifyUrl ?? "",
+            },
+          }
+        : {}),
     };
 
     await env.HERO_VIDEOS_KV.put(SITE_CONTENT_KV_KEY, JSON.stringify(normalized));
