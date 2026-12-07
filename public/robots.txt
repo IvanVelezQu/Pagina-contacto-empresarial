@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /estudio-aleja
+Disallow: /estudio-aleja/
+Disallow: /api/
+
+Sitemap: https://alejaeconsciente.com/sitemap.xml
