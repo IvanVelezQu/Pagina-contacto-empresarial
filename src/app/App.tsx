@@ -17,8 +17,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { CONTACT_LIMITS, contactSchema, type ContactFormData } from "../schemas/contactSchema";
 import { sendContactMessage } from "../services/contactService";
-import { getOrderedHeroVideos, type HeroVideo } from "../data/heroVideos";
+import { fetchHeroVideos, getOrderedHeroVideos, type HeroVideo } from "../data/heroVideos";
 import { BRANDS } from "../data/brands";
+import AdminPage from "../pages/AdminPage";
 
 const scrollToSection = (e: React.MouseEvent<HTMLAnchorElement>, targetId: string) => {
   e.preventDefault();
@@ -98,10 +99,24 @@ const Navbar = () => {
 };
 
 const Hero = () => {
-  // Preparado para reemplazar el estado inicial por un `fetch('/api/videos')` en el futuro
-  const [videos] = useState<HeroVideo[]>(() => getOrderedHeroVideos());
+  const [videos, setVideos] = useState<HeroVideo[]>(() => getOrderedHeroVideos());
   const [currentVideo, setCurrentVideo] = useState(0);
   const videoRefs = useRef<(HTMLVideoElement | null)[]>([]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadHeroVideos = async () => {
+      const result = await fetchHeroVideos(controller.signal);
+      if (!controller.signal.aborted && result.videos.length > 0) {
+        setVideos(result.videos);
+        setCurrentVideo(0);
+      }
+    };
+
+    void loadHeroVideos();
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (videos.length <= 1) return;
@@ -941,9 +956,13 @@ const PortfolioPage = () => {
 };
 
 export default function App() {
-  const currentPath = window.location.pathname;
+  const normalizedPath = window.location.pathname.replace(/\/+$/, "") || "/";
 
-  if (currentPath === "/portafolio") {
+  if (normalizedPath === "/admin") {
+    return <AdminPage />;
+  }
+
+  if (normalizedPath === "/portafolio") {
     return <PortfolioPage />;
   }
 
