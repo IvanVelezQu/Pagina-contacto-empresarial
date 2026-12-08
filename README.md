@@ -146,8 +146,9 @@ Pagina-contacto-empresarial/
   - Reproduce y decodifica **estrictamente 1 video activo** a la vez; pausa todos los slides inactivos, pausa al salir del viewport (`IntersectionObserver`) o al ocultar la pestaña (`visibilitychange`), y respeta `prefers-reduced-motion` y modo ahorro de datos (`saveData`/2G).
   - Precarga únicamente metadatos del siguiente video cuando el actual ya comenzó a reproducirse.
   - Al hacer clic, pausa el carrusel y abre el **Lightbox** con audio activado, controles nativos y navegación por teclado/botones.
-- **Portafolio con fachada *click-to-play*:**
-  - Los videos del portafolio muestran primero su portada ligera (0 bytes de video descargados hasta hacer clic) y al dar Play inician con audio activado.
+- **Portafolio vertical 9:16 con autoplay en viewport y Lightbox:**
+  - Grilla de 3 columnas en escritorio con formato vertical `9:16` sin franjas laterales (`object-cover`).
+  - Cada video del portafolio carga bajo demanda al acercarse al viewport (`rootMargin: 250px`), se reproduce automáticamente en silencio al quedar visible (`IntersectionObserver >= 55%`), se pausa al salir de pantalla o cambiar de pestaña y abre un **Lightbox con audio** al hacer clic.
 - **Rendimiento de red y caché:**
   - *Code-splitting* de `AdminPage`, `PortfolioPage` y `ContactForm` (`zod` + `react-hook-form` + Turnstile).
   - Carga de Google Fonts mediante `<link rel="preconnect">` en `index.html`, imágenes con `loading="lazy"` y `decoding="async"`, y menú hamburguesa móvil en `Navbar`.

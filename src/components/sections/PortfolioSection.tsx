@@ -68,13 +68,13 @@ export default function PortfolioSection() {
             Aún no hay elementos publicados en esta categoría.
           </div>
         ) : (
-          <div className="grid md:grid-cols-2 gap-8">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
             {filteredItems.map((item) => (
               <article
                 key={item.id}
                 className="bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow border border-[#4a3728]/10 group flex flex-col"
               >
-                <div className="relative aspect-video sm:h-72 sm:aspect-auto overflow-hidden bg-[#4a3728]/5">
+                <div className="relative aspect-[9/16] w-full overflow-hidden bg-[#4a3728]/5">
                   {isLoading ? (
                     <div className="w-full h-full bg-[#4a3728]/10 animate-pulse" />
                   ) : item.mediaType === "video" ? (
@@ -92,17 +92,19 @@ export default function PortfolioSection() {
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                   )}
-                  <span className="pointer-events-none absolute top-3 left-3 px-3 py-1 rounded-full bg-white/90 backdrop-blur-sm text-xs font-medium text-[#7a8c35]">
+                  <span className="pointer-events-none absolute top-3 left-3 z-10 px-3 py-1 rounded-full bg-white/90 backdrop-blur-sm text-xs font-medium text-[#7a8c35]">
                     {PORTFOLIO_CATEGORY_META[item.category].label}
                   </span>
                 </div>
 
-                <div className="p-7 flex flex-col flex-grow">
-                  <h3 className="text-2xl font-['Fraunces',_serif] font-semibold text-[#4a3728] mb-3">
+                <div className="p-6 flex flex-col flex-grow">
+                  <h3 className="text-xl font-['Fraunces',_serif] font-semibold text-[#4a3728] mb-2">
                     {item.title}
                   </h3>
                   {item.description && (
-                    <p className="text-[#4a3728]/80 leading-relaxed">{item.description}</p>
+                    <p className="text-sm sm:text-base text-[#4a3728]/80 leading-relaxed">
+                      {item.description}
+                    </p>
                   )}
                 </div>
               </article>
