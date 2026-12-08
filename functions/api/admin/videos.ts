@@ -1,8 +1,10 @@
 import { z } from "zod";
 import type { Env } from "../../env";
 import { jsonResponse, requireAdmin } from "../../utils/auth";
+import { cleanupRemovedR2Objects } from "../../utils/r2Cleanup";
 
 const HERO_VIDEOS_KV_KEY = "hero_videos";
+const SITE_CONTENT_KV_KEY = "site_content";
 const MAX_PAYLOAD_BYTES = 32 * 1024; // 32 KB
 
 function isSafeMediaUrl(value: string): boolean {
@@ -67,7 +69,9 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
 
     let rawBody: unknown;
     try {
-      rawBody = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(rawBuffer));
+      rawBody = JSON.parse(
+        new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(rawBuffer),
+      );
     } catch {
       return jsonResponse({ ok: false, message: "El cuerpo JSON no es válido." }, 400);
     }
@@ -108,7 +112,18 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
         order: idx + 1,
       }));
 
+    const previousRaw = await env.HERO_VIDEOS_KV.get(HERO_VIDEOS_KV_KEY);
+    let previousVideos: unknown = null;
+    if (previousRaw) {
+      try {
+        previousVideos = JSON.parse(previousRaw);
+      } catch {
+        previousVideos = null;
+      }
+    }
+
     await env.HERO_VIDEOS_KV.put(HERO_VIDEOS_KV_KEY, JSON.stringify(orderedVideos));
+    await cleanupRemovedR2Objects(env, previousVideos, orderedVideos, SITE_CONTENT_KV_KEY);
 
     return jsonResponse(
       {

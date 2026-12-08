@@ -131,6 +131,8 @@ export default function AboutTab({
                         <img
                           src={photo.url}
                           alt={photo.alt || `Foto ${index + 1}`}
+                          loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-cover"
                         />
                       ) : (

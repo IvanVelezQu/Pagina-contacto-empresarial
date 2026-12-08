@@ -32,7 +32,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
     let rawBody: unknown;
     try {
-      rawBody = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(rawBuffer));
+      rawBody = JSON.parse(
+        new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(rawBuffer),
+      );
     } catch {
       return jsonResponse({ ok: false, message: "Credenciales inválidas" }, 401);
     }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { defaultSiteContent, mergeWithDefaultSiteContent } from "../data/defaultSiteContent";
 import type { SiteContent } from "../types/siteContent";
 
@@ -57,8 +57,13 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, []);
 
+  const value = useMemo(
+    () => ({ content, isLoading, source }),
+    [content, isLoading, source],
+  );
+
   return (
-    <SiteContentContext.Provider value={{ content, isLoading, source }}>
+    <SiteContentContext.Provider value={value}>
       {children}
     </SiteContentContext.Provider>
   );

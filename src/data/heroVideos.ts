@@ -49,11 +49,20 @@ export interface FetchHeroVideosResult {
   source: "kv" | "fallback";
 }
 
-export async function fetchHeroVideos(signal?: AbortSignal): Promise<FetchHeroVideosResult> {
+export interface FetchHeroVideosOptions {
+  bypassCache?: boolean;
+}
+
+export async function fetchHeroVideos(
+  signal?: AbortSignal,
+  options?: FetchHeroVideosOptions,
+): Promise<FetchHeroVideosResult> {
   try {
-    const response = await fetch("/api/videos", {
+    const url = options?.bypassCache ? `/api/videos?t=${Date.now()}` : "/api/videos";
+    const response = await fetch(url, {
       method: "GET",
       headers: { Accept: "application/json" },
+      cache: options?.bypassCache ? "no-store" : "default",
       signal,
     });
 

@@ -1,14 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Leaf,
   Lock,
   LogOut,
-  Plus,
-  Trash2,
-  ArrowUp,
-  ArrowDown,
-  Upload,
-  Image as ImageIcon,
   Film,
   Save,
   CheckCircle2,
@@ -29,18 +23,23 @@ import {
 import { defaultSiteContent, mergeWithDefaultSiteContent } from "../data/defaultSiteContent";
 import type { SiteContent } from "../types/siteContent";
 import {
+  extractVideoPosterFile,
   generateItemId,
   uploadAdminMedia,
   type AdminUploadKind,
 } from "../services/adminUploadService";
+import HeroVideosTab, {
+  MAX_HERO_VIDEOS,
+  MIN_HERO_VIDEOS,
+} from "../components/admin/HeroVideosTab";
 import AboutTab from "../components/admin/AboutTab";
 import ServicesTab from "../components/admin/ServicesTab";
 import BrandsTab from "../components/admin/BrandsTab";
 import PortfolioTab from "../components/admin/PortfolioTab";
 import ContactBlogTab from "../components/admin/ContactBlogTab";
 
-const MIN_VIDEOS = 1;
-const MAX_VIDEOS = 6;
+const MIN_VIDEOS = MIN_HERO_VIDEOS;
+const MAX_VIDEOS = MAX_HERO_VIDEOS;
 
 type AdminTabId = "hero" | "about" | "services" | "brands" | "portfolio" | "contact-blog";
 
@@ -93,20 +92,37 @@ export default function AdminPage() {
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [uploadingLabel, setUploadingLabel] = useState<string>("");
 
-  const hasUnsavedVideos =
-    savedVideosSnapshot !== "" && JSON.stringify(videos) !== savedVideosSnapshot;
-  const hasUnsavedContent = JSON.stringify(siteContent) !== savedContentSnapshot;
+  const hasUnsavedVideos = useMemo(
+    () => savedVideosSnapshot !== "" && JSON.stringify(videos) !== savedVideosSnapshot,
+    [videos, savedVideosSnapshot],
+  );
+  const hasUnsavedContent = useMemo(
+    () => JSON.stringify(siteContent) !== savedContentSnapshot,
+    [siteContent, savedContentSnapshot],
+  );
+  const hasAnyUnsaved = hasUnsavedVideos || hasUnsavedContent;
   const isCurrentTabDirty = activeTab === "hero" ? hasUnsavedVideos : hasUnsavedContent;
   const isAnyUploading = uploadingKey !== null;
+
+  useEffect(() => {
+    if (!hasAnyUnsaved) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasAnyUnsaved]);
 
   const loadAllAdminData = async () => {
     setIsLoadingData(true);
     try {
       const [videosRes, contentRes] = await Promise.all([
-        fetchHeroVideos(),
-        fetch("/api/content", {
+        fetchHeroVideos(undefined, { bypassCache: true }),
+        fetch(`/api/content?t=${Date.now()}`, {
           method: "GET",
           headers: { Accept: "application/json" },
+          cache: "no-store",
         })
           .then(async (res) => {
             if (!res.ok) return null;
@@ -238,6 +254,7 @@ export default function AdminPage() {
     kind: AdminUploadKind,
     file: File | undefined,
     onUrl: (url: string) => void,
+    options?: { onAutoPosterUrl?: (posterUrl: string) => void },
   ) => {
     if (!file) return;
     setFeedback(null);
@@ -246,16 +263,17 @@ export default function AdminPage() {
 
     const result = await uploadAdminMedia(file, kind);
 
-    setUploadingKey(null);
-    setUploadingLabel("");
-
     if (result.status === 401) {
+      setUploadingKey(null);
+      setUploadingLabel("");
       setAuthStatus("unauthenticated");
       setLoginError("Tu sesión expiró. Inicia sesión nuevamente para continuar.");
       return;
     }
 
     if (!result.ok || !result.url) {
+      setUploadingKey(null);
+      setUploadingLabel("");
       setFeedback({
         type: "error",
         message: result.message || "No fue posible subir el archivo a Cloudflare R2.",
@@ -264,10 +282,37 @@ export default function AdminPage() {
     }
 
     onUrl(result.url);
+
+    let autoPosterCreated = false;
+    const isVideoKind = kind === "video" || kind === "portfolio-video";
+    if (isVideoKind && options?.onAutoPosterUrl) {
+      setUploadingLabel(`Generando portada WebP para ${file.name}...`);
+      const posterFile = await extractVideoPosterFile(file);
+      if (posterFile) {
+        const posterKind: AdminUploadKind = kind === "video" ? "poster" : "portfolio-image";
+        const posterResult = await uploadAdminMedia(posterFile, posterKind);
+        if (posterResult.ok && posterResult.url) {
+          options.onAutoPosterUrl(posterResult.url);
+          autoPosterCreated = true;
+        }
+      }
+    }
+
+    setUploadingKey(null);
+    setUploadingLabel("");
+
+    const sizeMb = file.size / (1024 * 1024);
+    const heavyVideoHint =
+      isVideoKind && sizeMb > 20
+        ? ` Consejo: pesa ${sizeMb.toFixed(1)} MB; exportarlo en 720p H.264 (< 15 MB) acelera aún más la carga en móviles.`
+        : "";
+    const posterNote = autoPosterCreated
+      ? " También se generó y subió automáticamente una portada WebP ligera."
+      : "";
+
     setFeedback({
       type: "success",
-      message:
-        "Archivo subido correctamente a R2. Recuerda presionar «Guardar cambios» para publicarlo en el sitio.",
+      message: `Archivo subido correctamente a R2.${posterNote}${heavyVideoHint} Recuerda presionar «Guardar cambios» para publicarlo en el sitio.`,
     });
   };
 
@@ -565,10 +610,10 @@ export default function AdminPage() {
     return (
       <div className="min-h-screen bg-[#f5f2e8] text-[#4a3728] font-['Poppins',_sans-serif] flex flex-col items-center justify-center p-4 sm:p-8">
         <div className="w-full max-w-md">
-          <div className="text-center mb-8">
+          <div className="flex flex-col items-center text-center mb-8">
             <a
               href="/"
-              className="inline-flex items-center gap-2 text-[#4a3728] hover:opacity-80 transition-opacity mb-6"
+              className="inline-flex items-center gap-2 text-[#4a3728] hover:opacity-80 transition-opacity mb-5"
             >
               <Leaf className="w-6 h-6 text-[#7a8c35]" />
               <span className="font-['Fraunces',_serif] text-2xl font-bold tracking-tight">
@@ -835,249 +880,21 @@ export default function AdminPage() {
           </div>
         ) : (
           <>
-            {/* PESTAÑA 1: VIDEOS HERO (gestor existente intacto) */}
+            {/* PESTAÑA 1: VIDEOS HERO */}
             {activeTab === "hero" && (
-              <div className="space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                  <div>
-                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#d4e8a0] text-[#4a3728] text-xs font-medium mb-3">
-                      <Film className="w-3.5 h-3.5" />
-                      Carrusel del Hero · {videos.length} de {MAX_VIDEOS} videos
-                    </div>
-                    <h1 className="text-3xl font-['Fraunces',_serif] font-semibold text-[#4a3728]">
-                      Gestión de videos del Hero
-                    </h1>
-                    <p className="text-[#4a3728]/75 text-sm sm:text-base mt-1.5">
-                      Se recomiendan 3 videos (mínimo {MIN_VIDEOS}, máximo {MAX_VIDEOS}). Sube
-                      archivos MP4 o WebM (máx. 100 MB / 95 MiB) y portadas JPG, PNG o WebP (máx.
-                      10 MB), o pega una URL HTTPS.
-                    </p>
-                    <p className="text-[#4a3728]/65 text-xs sm:text-sm mt-1">
-                      Recomendación: utiliza videos optimizados (&lt;25 MB) para asegurar una carga
-                      rápida en dispositivos móviles.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap gap-3">
-                    {videosSource === "fallback" && (
-                      <span className="inline-flex items-center px-3 py-1.5 rounded-lg bg-white border border-[#4a3728]/15 text-xs text-[#4a3728]/75">
-                        Videos locales por defecto (sin guardar en KV)
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={addVideo}
-                      disabled={videos.length >= MAX_VIDEOS || isSaving}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#7a8c35] text-[#7a8c35] hover:bg-[#7a8c35]/10 text-sm font-medium transition-colors disabled:opacity-40 cursor-pointer"
-                    >
-                      <Plus className="w-4 h-4" />
-                      Agregar video
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-6">
-                  {videos.map((video, index) => {
-                    const videoUploadKey = `hero-video-${video.id}`;
-                    const posterUploadKey = `hero-poster-${video.id}`;
-                    const isUploadingThis =
-                      uploadingKey === videoUploadKey || uploadingKey === posterUploadKey;
-
-                    return (
-                      <article
-                        key={video.id}
-                        className="bg-white rounded-[1.5rem] p-6 sm:p-7 shadow-sm border border-[#4a3728]/10"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-[#4a3728]/10">
-                          <div className="flex items-center gap-3">
-                            <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#d4e8a0] text-[#4a3728] font-['Fraunces',_serif] font-bold text-sm">
-                              {index + 1}
-                            </span>
-                            <span className="font-medium text-sm text-[#4a3728]/80">
-                              Posición #{index + 1} en el carrusel
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => moveVideo(index, -1)}
-                              disabled={index === 0 || isSaving}
-                              aria-label={`Subir video ${index + 1}`}
-                              className="p-2 rounded-lg border border-[#4a3728]/15 text-[#4a3728] hover:bg-[#f5f2e8] disabled:opacity-35 cursor-pointer"
-                            >
-                              <ArrowUp className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => moveVideo(index, 1)}
-                              disabled={index === videos.length - 1 || isSaving}
-                              aria-label={`Bajar video ${index + 1}`}
-                              className="p-2 rounded-lg border border-[#4a3728]/15 text-[#4a3728] hover:bg-[#f5f2e8] disabled:opacity-35 cursor-pointer"
-                            >
-                              <ArrowDown className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => removeVideo(video.id)}
-                              disabled={videos.length <= MIN_VIDEOS || isSaving || isUploadingThis}
-                              aria-label={`Eliminar video ${index + 1}`}
-                              className="p-2 rounded-lg border border-[#c4616a]/30 text-[#c4616a] hover:bg-[#c4616a]/10 disabled:opacity-35 cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="grid lg:grid-cols-12 gap-6 items-start">
-                          <div className="lg:col-span-7 space-y-5">
-                            <div>
-                              <label
-                                htmlFor={`title-${video.id}`}
-                                className="block text-sm font-medium text-[#4a3728] mb-1.5"
-                              >
-                                Título del video
-                              </label>
-                              <input
-                                id={`title-${video.id}`}
-                                type="text"
-                                maxLength={160}
-                                disabled={isSaving}
-                                value={video.title}
-                                onChange={(e) =>
-                                  updateVideoField(video.id, "title", e.target.value)
-                                }
-                                placeholder="Ej. Campaña de turismo comunitario"
-                                className="w-full px-4 py-2.5 rounded-lg border border-[#4a3728]/20 focus:ring-2 focus:ring-[#7a8c35] outline-none bg-[#f5f2e8]/30 text-sm"
-                              />
-                            </div>
-
-                            <div>
-                              <label
-                                htmlFor={`videoUrl-${video.id}`}
-                                className="block text-sm font-medium text-[#4a3728] mb-1.5"
-                              >
-                                URL del video (MP4 / WebM)
-                              </label>
-                              <div className="flex flex-col sm:flex-row gap-2.5">
-                                <input
-                                  id={`videoUrl-${video.id}`}
-                                  type="text"
-                                  disabled={isSaving || isUploadingThis}
-                                  value={video.videoUrl}
-                                  onChange={(e) =>
-                                    updateVideoField(video.id, "videoUrl", e.target.value)
-                                  }
-                                  placeholder="https://... o /videos/01.mp4"
-                                  className="flex-1 px-4 py-2.5 rounded-lg border border-[#4a3728]/20 focus:ring-2 focus:ring-[#7a8c35] outline-none bg-[#f5f2e8]/30 text-sm"
-                                />
-                                <label
-                                  className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#4a3728] text-[#f5f2e8] text-sm font-medium shrink-0 transition-colors ${
-                                    isUploadingThis || isSaving
-                                      ? "opacity-50 pointer-events-none"
-                                      : "hover:bg-[#4a3728]/90 cursor-pointer"
-                                  }`}
-                                >
-                                  <Upload className="w-4 h-4" />
-                                  <span>Subir video</span>
-                                  <input
-                                    type="file"
-                                    accept="video/mp4,video/webm"
-                                    className="hidden"
-                                    disabled={isUploadingThis || isSaving}
-                                    onChange={(e) => {
-                                      const file = e.target.files?.[0];
-                                      e.target.value = "";
-                                      void handleSharedUpload(
-                                        videoUploadKey,
-                                        "video",
-                                        file,
-                                        (url) => updateVideoField(video.id, "videoUrl", url),
-                                      );
-                                    }}
-                                  />
-                                </label>
-                              </div>
-                            </div>
-
-                            <div>
-                              <label
-                                htmlFor={`posterUrl-${video.id}`}
-                                className="block text-sm font-medium text-[#4a3728] mb-1.5"
-                              >
-                                URL de imagen de portada (opcional)
-                              </label>
-                              <div className="flex flex-col sm:flex-row gap-2.5">
-                                <input
-                                  id={`posterUrl-${video.id}`}
-                                  type="text"
-                                  disabled={isSaving || isUploadingThis}
-                                  value={video.posterUrl ?? ""}
-                                  onChange={(e) =>
-                                    updateVideoField(video.id, "posterUrl", e.target.value)
-                                  }
-                                  placeholder="https://... (JPG, PNG o WebP)"
-                                  className="flex-1 px-4 py-2.5 rounded-lg border border-[#4a3728]/20 focus:ring-2 focus:ring-[#7a8c35] outline-none bg-[#f5f2e8]/30 text-sm"
-                                />
-                                <label
-                                  className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-[#4a3728]/25 text-[#4a3728] text-sm font-medium shrink-0 transition-colors ${
-                                    isUploadingThis || isSaving
-                                      ? "opacity-50 pointer-events-none"
-                                      : "hover:bg-[#f5f2e8] cursor-pointer"
-                                  }`}
-                                >
-                                  <ImageIcon className="w-4 h-4" />
-                                  <span>Subir portada</span>
-                                  <input
-                                    type="file"
-                                    accept="image/jpeg,image/png,image/webp"
-                                    className="hidden"
-                                    disabled={isUploadingThis || isSaving}
-                                    onChange={(e) => {
-                                      const file = e.target.files?.[0];
-                                      e.target.value = "";
-                                      void handleSharedUpload(
-                                        posterUploadKey,
-                                        "poster",
-                                        file,
-                                        (url) => updateVideoField(video.id, "posterUrl", url),
-                                      );
-                                    }}
-                                  />
-                                </label>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="lg:col-span-5">
-                            <p className="text-xs font-medium text-[#4a3728]/70 mb-2">
-                              Vista previa antes de publicar
-                            </p>
-                            <div className="rounded-2xl overflow-hidden bg-[#f5f2e8] border border-[#4a3728]/10 aspect-[4/5] max-h-[300px] w-full flex items-center justify-center">
-                              {video.videoUrl.trim() ? (
-                                <video
-                                  key={`${video.videoUrl}-${video.posterUrl ?? ""}`}
-                                  src={video.videoUrl}
-                                  poster={video.posterUrl || undefined}
-                                  controls
-                                  muted
-                                  playsInline
-                                  className="w-full h-full object-contain bg-[#4a3728]/5"
-                                />
-                              ) : (
-                                <div className="text-center p-6 text-[#4a3728]/50 text-sm">
-                                  <Film className="w-8 h-8 mx-auto mb-2 opacity-60" />
-                                  Sube un video o pega una URL para ver la vista previa.
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              </div>
+              <HeroVideosTab
+                videos={videos}
+                videosSource={videosSource}
+                disabled={isSaving}
+                uploadingKey={uploadingKey}
+                onAddVideo={addVideo}
+                onRemoveVideo={removeVideo}
+                onMoveVideo={moveVideo}
+                onUpdateField={updateVideoField}
+                onUpload={(key, kind, file, onUrl, options) =>
+                  void handleSharedUpload(key, kind, file, onUrl, options)
+                }
+              />
             )}
 
             {/* PESTAÑA 2: SOBRE MÍ */}
@@ -1125,9 +942,17 @@ export default function AdminPage() {
                 items={siteContent.portfolio}
                 disabled={isSaving}
                 uploadingKey={uploadingKey}
-                onChange={(portfolio) => setSiteContent((prev) => ({ ...prev, portfolio }))}
-                onUpload={(key, kind, file, onUrl) =>
-                  void handleSharedUpload(key, kind, file, onUrl)
+                onChange={(nextOrUpdater) =>
+                  setSiteContent((prev) => ({
+                    ...prev,
+                    portfolio:
+                      typeof nextOrUpdater === "function"
+                        ? nextOrUpdater(prev.portfolio)
+                        : nextOrUpdater,
+                  }))
+                }
+                onUpload={(key, kind, file, onUrl, options) =>
+                  void handleSharedUpload(key, kind, file, onUrl, options)
                 }
               />
             )}

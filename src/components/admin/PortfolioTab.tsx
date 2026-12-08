@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -17,17 +17,19 @@ import {
   type PortfolioMediaType,
 } from "../../types/siteContent";
 import { generateItemId, type AdminUploadKind } from "../../services/adminUploadService";
+import AdminVideoPreview from "./AdminVideoPreview";
 
 interface PortfolioTabProps {
   items: PortfolioItem[];
   disabled: boolean;
   uploadingKey: string | null;
-  onChange: (next: PortfolioItem[]) => void;
+  onChange: (next: PortfolioItem[] | ((prev: PortfolioItem[]) => PortfolioItem[])) => void;
   onUpload: (
     uploadKey: string,
     kind: AdminUploadKind,
     file: File | undefined,
     onUrl: (url: string) => void,
+    options?: { onAutoPosterUrl?: (posterUrl: string) => void },
   ) => void;
 }
 
@@ -40,26 +42,42 @@ export default function PortfolioTab({
 }: PortfolioTabProps) {
   const [filterCategory, setFilterCategory] = useState<PortfolioCategoryId | "all">("all");
 
-  const visibleItems =
-    filterCategory === "all"
-      ? items
-      : items.filter((item) => item.category === filterCategory);
+  const visibleItems = useMemo(
+    () =>
+      filterCategory === "all"
+        ? items
+        : items.filter((item) => item.category === filterCategory),
+    [items, filterCategory],
+  );
+
+  const indexById = useMemo(() => {
+    const map = new Map<string, number>();
+    items.forEach((item, idx) => map.set(item.id, idx));
+    return map;
+  }, [items]);
 
   const updateItem = <K extends keyof PortfolioItem>(
     id: string,
     field: K,
     value: PortfolioItem[K],
   ) => {
-    onChange(items.map((item) => (item.id === id ? { ...item, [field]: value } : item)));
+    onChange((prev) => prev.map((item) => (item.id === id ? { ...item, [field]: value } : item)));
   };
 
   const moveItem = (id: string, direction: -1 | 1) => {
-    const index = items.findIndex((i) => i.id === id);
-    const target = index + direction;
-    if (index === -1 || target < 0 || target >= items.length) return;
+    const visiblePos = visibleItems.findIndex((i) => i.id === id);
+    const targetVisiblePos = visiblePos + direction;
+    if (visiblePos === -1 || targetVisiblePos < 0 || targetVisiblePos >= visibleItems.length) {
+      return;
+    }
+
+    const fromGlobal = indexById.get(id);
+    const toGlobal = indexById.get(visibleItems[targetVisiblePos].id);
+    if (fromGlobal === undefined || toGlobal === undefined) return;
+
     const next = [...items];
-    const [moved] = next.splice(index, 1);
-    next.splice(target, 0, moved);
+    const [moved] = next.splice(fromGlobal, 1);
+    next.splice(toGlobal, 0, moved);
     onChange(next.map((item, idx) => ({ ...item, order: idx + 1 })));
   };
 
@@ -74,7 +92,7 @@ export default function PortfolioTab({
         category,
         title: "Nuevo trabajo",
         description: "",
-        mediaType: category === "fotografias" ? "image" : "image",
+        mediaType: "image",
         mediaUrl: "",
         posterUrl: "",
         order: items.length + 1,
@@ -152,8 +170,8 @@ export default function PortfolioTab({
         </div>
       ) : (
         <div className="space-y-5">
-          {visibleItems.map((item) => {
-            const globalIndex = items.findIndex((i) => i.id === item.id);
+          {visibleItems.map((item, visibleIndex) => {
+            const globalIndex = indexById.get(item.id) ?? visibleIndex;
             const mediaUploadKey = `portfolio-media-${item.id}`;
             const posterUploadKey = `portfolio-poster-${item.id}`;
             const isUploadingMedia = uploadingKey === mediaUploadKey;
@@ -179,7 +197,7 @@ export default function PortfolioTab({
                     <button
                       type="button"
                       onClick={() => moveItem(item.id, -1)}
-                      disabled={globalIndex <= 0 || disabled}
+                      disabled={visibleIndex <= 0 || disabled}
                       aria-label="Subir trabajo"
                       className="p-2 rounded-lg border border-[#4a3728]/15 hover:bg-[#f5f2e8] disabled:opacity-35 cursor-pointer"
                     >
@@ -188,7 +206,7 @@ export default function PortfolioTab({
                     <button
                       type="button"
                       onClick={() => moveItem(item.id, 1)}
-                      disabled={globalIndex === items.length - 1 || disabled}
+                      disabled={visibleIndex === visibleItems.length - 1 || disabled}
                       aria-label="Bajar trabajo"
                       className="p-2 rounded-lg border border-[#4a3728]/15 hover:bg-[#f5f2e8] disabled:opacity-35 cursor-pointer"
                     >
@@ -321,11 +339,19 @@ export default function PortfolioTab({
                             onChange={(e) => {
                               const file = e.target.files?.[0];
                               e.target.value = "";
+                              const isVideo = item.mediaType === "video";
+                              const hasPoster = Boolean((item.posterUrl ?? "").trim());
                               onUpload(
                                 mediaUploadKey,
-                                item.mediaType === "video" ? "portfolio-video" : "portfolio-image",
+                                isVideo ? "portfolio-video" : "portfolio-image",
                                 file,
                                 (url) => updateItem(item.id, "mediaUrl", url),
+                                isVideo && !hasPoster
+                                  ? {
+                                      onAutoPosterUrl: (posterUrl) =>
+                                        updateItem(item.id, "posterUrl", posterUrl),
+                                    }
+                                  : undefined,
                               );
                             }}
                           />
@@ -384,19 +410,16 @@ export default function PortfolioTab({
                     <div className="aspect-[4/3] rounded-xl overflow-hidden bg-[#f5f2e8] border border-[#4a3728]/10 flex items-center justify-center">
                       {item.mediaUrl.trim() ? (
                         item.mediaType === "video" ? (
-                          <video
-                            key={`${item.mediaUrl}-${item.posterUrl ?? ""}`}
+                          <AdminVideoPreview
                             src={item.mediaUrl}
-                            poster={item.posterUrl || undefined}
-                            controls
-                            muted
-                            playsInline
-                            className="w-full h-full object-contain bg-[#4a3728]/5"
+                            poster={item.posterUrl}
                           />
                         ) : (
                           <img
                             src={item.mediaUrl}
                             alt={item.title}
+                            loading="lazy"
+                            decoding="async"
                             className="w-full h-full object-cover"
                           />
                         )

@@ -34,6 +34,12 @@ export const contactSchema = z.object({
     .min(CONTACT_LIMITS.messageMin, `Cuéntame un poco más sobre tu proyecto (mínimo ${CONTACT_LIMITS.messageMin} caracteres).`)
     .max(CONTACT_LIMITS.messageMax, `El mensaje no puede superar los ${CONTACT_LIMITS.messageMax} caracteres.`),
   companyWebsite: z.string().max(0, "Campo no permitido.").optional(),
+  acceptPrivacy: z
+    .boolean()
+    .refine(
+      (val) => val === true,
+      "Debes aceptar la Política de Privacidad (Ley 1581 de 2012) para enviar tu mensaje.",
+    ),
 });
 
 export type ContactFormData = z.infer<typeof contactSchema>;
