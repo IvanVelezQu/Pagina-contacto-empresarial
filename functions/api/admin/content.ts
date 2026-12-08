@@ -1,8 +1,10 @@
 import { z } from "zod";
 import type { Env } from "../../env";
 import { jsonResponse, requireAdmin } from "../../utils/auth";
+import { cleanupRemovedR2Objects } from "../../utils/r2Cleanup";
 
 const SITE_CONTENT_KV_KEY = "site_content";
+const HERO_VIDEOS_KV_KEY = "hero_videos";
 const MAX_PAYLOAD_BYTES = 256 * 1024; // 256 KB
 
 function isSafeUrl(value: string): boolean {
@@ -11,7 +13,7 @@ function isSafeUrl(value: string): boolean {
   }
   try {
     const parsed = new URL(value);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
+    return parsed.protocol === "https:";
   } catch {
     return false;
   }
@@ -31,7 +33,7 @@ const safeMediaUrlSchema = z
   .trim()
   .min(1, "La URL es obligatoria.")
   .max(2048)
-  .refine(isSafeUrl, "La URL debe usar http://, https:// o una ruta relativa válida.");
+  .refine(isSafeUrl, "La URL multimedia debe usar https:// o una ruta relativa válida.");
 
 const optionalSafeMediaUrlSchema = z
   .string()
@@ -41,7 +43,7 @@ const optionalSafeMediaUrlSchema = z
   .default("")
   .refine(
     (val) => val === "" || isSafeUrl(val),
-    "La URL debe usar http://, https:// o una ruta relativa válida.",
+    "La URL multimedia debe usar https:// o una ruta relativa válida.",
   );
 
 const optionalSafeExternalUrlSchema = z
@@ -165,7 +167,9 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
 
     let rawBody: unknown;
     try {
-      rawBody = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(rawBuffer));
+      rawBody = JSON.parse(
+        new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(rawBuffer),
+      );
     } catch {
       return jsonResponse({ ok: false, message: "El cuerpo JSON no es válido." }, 400);
     }
@@ -245,7 +249,18 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
         : {}),
     };
 
+    const previousRaw = await env.HERO_VIDEOS_KV.get(SITE_CONTENT_KV_KEY);
+    let previousContent: unknown = null;
+    if (previousRaw) {
+      try {
+        previousContent = JSON.parse(previousRaw);
+      } catch {
+        previousContent = null;
+      }
+    }
+
     await env.HERO_VIDEOS_KV.put(SITE_CONTENT_KV_KEY, JSON.stringify(normalized));
+    await cleanupRemovedR2Objects(env, previousContent, normalized, HERO_VIDEOS_KV_KEY);
 
     return jsonResponse(
       {

@@ -29,20 +29,24 @@ function isValidStoredVideo(item: unknown): item is StoredHeroVideo {
   );
 }
 
+const PUBLIC_CACHE_HEADERS = {
+  "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
+};
+
 export const onRequestGet: PagesFunction<Env> = async ({ env }) => {
   try {
     if (!env.HERO_VIDEOS_KV) {
-      return jsonResponse({ ok: true, videos: [] }, 200);
+      return jsonResponse({ ok: true, videos: [] }, 200, PUBLIC_CACHE_HEADERS);
     }
 
     const raw = await env.HERO_VIDEOS_KV.get(HERO_VIDEOS_KV_KEY);
     if (!raw) {
-      return jsonResponse({ ok: true, videos: [] }, 200);
+      return jsonResponse({ ok: true, videos: [] }, 200, PUBLIC_CACHE_HEADERS);
     }
 
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) {
-      return jsonResponse({ ok: true, videos: [] }, 200);
+      return jsonResponse({ ok: true, videos: [] }, 200, PUBLIC_CACHE_HEADERS);
     }
 
     const videos = parsed
@@ -56,7 +60,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ env }) => {
         order: index + 1,
       }));
 
-    return jsonResponse({ ok: true, videos }, 200);
+    return jsonResponse({ ok: true, videos }, 200, PUBLIC_CACHE_HEADERS);
   } catch (error: unknown) {
     console.error("Error reading hero_videos from KV:", error);
     return jsonResponse({ ok: true, videos: [] }, 200);

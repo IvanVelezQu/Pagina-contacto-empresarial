@@ -100,6 +100,8 @@ export default function ServicesTab({
                       <img
                         src={service.imageUrl}
                         alt={service.title}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-cover"
                       />
                     ) : (

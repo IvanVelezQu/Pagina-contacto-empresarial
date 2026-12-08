@@ -137,6 +137,8 @@ export default function BrandsTab({
                   <img
                     src={brand.logoUrl}
                     alt={brand.name}
+                    loading="lazy"
+                    decoding="async"
                     className="max-h-11 max-w-full w-auto object-contain"
                   />
                 ) : (

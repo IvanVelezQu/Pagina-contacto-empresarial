@@ -1,11 +1,6 @@
 import { z } from "zod";
-
-export interface Env {
-  RESEND_API_KEY: string;
-  TURNSTILE_SECRET_KEY: string;
-  CONTACT_TO_EMAIL: string;
-  CONTACT_FROM_EMAIL: string;
-}
+import type { Env } from "../env";
+import { jsonResponse as baseJsonResponse } from "../utils/auth";
 
 interface TurnstileVerifyResponse {
   success: boolean;
@@ -22,17 +17,12 @@ const serverContactSchema = z.object({
   brand: z.string().trim().min(2).max(120),
   message: z.string().trim().min(10).max(2000),
   companyWebsite: z.string().max(0).optional(),
+  acceptPrivacy: z.literal(true),
   turnstileToken: z.string().trim().min(1).max(2048),
 });
 
 function jsonResponse(ok: boolean, message: string, status: number): Response {
-  return new Response(JSON.stringify({ ok, message }), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-    },
-  });
+  return baseJsonResponse({ ok, message }, status);
 }
 
 function escapeHtml(str: string): string {
@@ -85,7 +75,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
     let rawBody: unknown;
     try {
-      const rawText = new TextDecoder("utf-8", { fatal: true }).decode(rawBuffer);
+      const rawText = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(rawBuffer);
       rawBody = JSON.parse(rawText);
     } catch {
       return jsonResponse(false, "El cuerpo de la solicitud no es un JSON válido.", 400);

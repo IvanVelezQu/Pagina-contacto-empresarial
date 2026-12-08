@@ -195,7 +195,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     const key = `${config.prefix}/${Date.now()}-${safeName}`;
 
     await env.MEDIA_BUCKET.put(key, request.body, {
-      httpMetadata: { contentType },
+      httpMetadata: {
+        contentType,
+        // Las claves incluyen timestamp único; inmutable permite caché óptima en CDN y móviles
+        cacheControl: "public, max-age=31536000, immutable",
+      },
     });
 
     return jsonResponse(

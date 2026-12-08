@@ -65,6 +65,7 @@ export async function sendContactMessage(
     brand: data.brand,
     message: data.message,
     companyWebsite: data.companyWebsite ?? "",
+    acceptPrivacy: data.acceptPrivacy,
     turnstileToken: options.turnstileToken,
   };
 

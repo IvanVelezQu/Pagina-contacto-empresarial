@@ -37,7 +37,7 @@ function base64UrlToBytes(input: string): Uint8Array | null {
   }
 }
 
-async function importHmacKey(secret: string, usages: KeyUsage[]): Promise<CryptoKey> {
+async function importHmacKey(secret: string, usages: ("sign" | "verify")[]): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     "raw",
     encoder.encode(secret),

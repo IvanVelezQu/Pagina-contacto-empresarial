@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="aleja_econsciente">
+  <rect width="64" height="64" rx="16" fill="#f5f2e8" />
+  <rect x="3" y="3" width="58" height="58" rx="13" fill="none" stroke="#d4e8a0" stroke-width="3" />
+  <path
+    d="M47 17C31 17 20 26 18 44c-.2 1.8 1.2 3.2 3 3 18-2 27-13 27-29 0-.6-.4-1-1-1z"
+    fill="#7a8c35"
+  />
+  <path
+    d="M17 47c5.5-7 13.5-14 23-19"
+    fill="none"
+    stroke="#f5f2e8"
+    stroke-width="3"
+    stroke-linecap="round"
+  />
+</svg>
