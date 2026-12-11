@@ -1,4 +1,5 @@
 import { useSiteContent } from "../../context/SiteContentContext";
+import { getAspectRatioClass } from "../../utils/aspectRatio";
 
 export default function ServicesSection() {
   const { content, isLoading } = useSiteContent();
@@ -22,7 +23,12 @@ export default function ServicesSection() {
               key={service.id}
               className="bg-white/5 border border-[#d4e8a0]/20 rounded-2xl overflow-hidden flex flex-col group"
             >
-              <div className="aspect-[16/10] w-full overflow-hidden bg-black/20">
+              <div
+                className={`${getAspectRatioClass(
+                  service.aspectRatio,
+                  "aspect-[16/10]",
+                )} w-full overflow-hidden bg-black/20`}
+              >
                 {isLoading ? (
                   <div className="w-full h-full bg-white/10 animate-pulse" />
                 ) : (

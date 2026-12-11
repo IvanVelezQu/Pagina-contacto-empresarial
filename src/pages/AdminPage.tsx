@@ -20,14 +20,20 @@ import {
   getOrderedHeroVideos,
   type HeroVideo,
 } from "../data/heroVideos";
-import { defaultSiteContent, mergeWithDefaultSiteContent } from "../data/defaultSiteContent";
+import {
+  defaultSiteContent,
+  mergeWithDefaultSiteContent,
+  normalizePortfolioItem,
+} from "../data/defaultSiteContent";
 import type { SiteContent } from "../types/siteContent";
 import {
+  ALLOWED_VIDEO_TYPES,
   extractVideoPosterFile,
   generateItemId,
   uploadAdminMedia,
   type AdminUploadKind,
 } from "../services/adminUploadService";
+import type { AspectRatioOption } from "../utils/aspectRatio";
 import HeroVideosTab, {
   MAX_HERO_VIDEOS,
   MIN_HERO_VIDEOS,
@@ -35,7 +41,9 @@ import HeroVideosTab, {
 import AboutTab from "../components/admin/AboutTab";
 import ServicesTab from "../components/admin/ServicesTab";
 import BrandsTab from "../components/admin/BrandsTab";
-import PortfolioTab from "../components/admin/PortfolioTab";
+import PortfolioTab, {
+  type UploadedPortfolioMediaPayload,
+} from "../components/admin/PortfolioTab";
 import ContactBlogTab from "../components/admin/ContactBlogTab";
 
 const MIN_VIDEOS = MIN_HERO_VIDEOS;
@@ -316,6 +324,78 @@ export default function AdminPage() {
     });
   };
 
+  const handleBatchPortfolioUpload = async (
+    key: string,
+    files: File[],
+    onUploadedItem: (uploaded: UploadedPortfolioMediaPayload) => void,
+  ) => {
+    if (files.length === 0) return;
+    setFeedback(null);
+    setUploadingKey(key);
+
+    let successCount = 0;
+    let firstError: string | null = null;
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const isVideo = ALLOWED_VIDEO_TYPES.includes(file.type);
+      const kind: AdminUploadKind = isVideo ? "portfolio-video" : "portfolio-image";
+      setUploadingLabel(`${file.name} (${i + 1} de ${files.length})`);
+
+      const result = await uploadAdminMedia(file, kind);
+      if (result.status === 401) {
+        setUploadingKey(null);
+        setUploadingLabel("");
+        setAuthStatus("unauthenticated");
+        setLoginError("Tu sesión expiró. Inicia sesión nuevamente para continuar.");
+        return;
+      }
+
+      if (!result.ok || !result.url) {
+        if (!firstError) {
+          firstError = `${file.name}: ${result.message || "Error al subir a R2."}`;
+        }
+        continue;
+      }
+
+      let posterUrl = "";
+      if (isVideo) {
+        setUploadingLabel(`Generando portada WebP para ${file.name} (${i + 1} de ${files.length})...`);
+        const posterFile = await extractVideoPosterFile(file);
+        if (posterFile) {
+          const posterResult = await uploadAdminMedia(posterFile, "portfolio-image");
+          if (posterResult.ok && posterResult.url) {
+            posterUrl = posterResult.url;
+          }
+        }
+      }
+
+      onUploadedItem({
+        type: isVideo ? "video" : "image",
+        url: result.url,
+        posterUrl,
+      });
+      successCount += 1;
+    }
+
+    setUploadingKey(null);
+    setUploadingLabel("");
+
+    if (successCount === 0) {
+      setFeedback({
+        type: "error",
+        message: firstError || "No se pudieron subir los archivos seleccionados.",
+      });
+      return;
+    }
+
+    const partialWarning = firstError ? ` (Nota: un archivo falló — ${firstError})` : "";
+    setFeedback({
+      type: firstError ? "error" : "success",
+      message: `Se subieron ${successCount} de ${files.length} archivos a R2.${partialWarning} Recuerda presionar «Guardar cambios» para publicarlos.`,
+    });
+  };
+
   // --- Acciones de Videos Hero ---
   const updateVideoField = (
     id: string,
@@ -324,6 +404,21 @@ export default function AdminPage() {
   ) => {
     setVideos((prev) =>
       prev.map((video) => (video.id === id ? { ...video, [field]: value } : video)),
+    );
+  };
+
+  const updateVideoAspectRatio = (id: string, aspectRatio: AspectRatioOption | undefined) => {
+    setVideos((prev) =>
+      prev.map((video) => {
+        if (video.id !== id) return video;
+        const next = { ...video };
+        if (aspectRatio) {
+          next.aspectRatio = aspectRatio;
+        } else {
+          delete next.aspectRatio;
+        }
+        return next;
+      }),
     );
   };
 
@@ -380,6 +475,7 @@ export default function AdminPage() {
       title: video.title.trim(),
       videoUrl: video.videoUrl.trim(),
       posterUrl: (video.posterUrl ?? "").trim(),
+      ...(video.aspectRatio ? { aspectRatio: video.aspectRatio } : {}),
       order: idx + 1,
     }));
 
@@ -454,27 +550,31 @@ export default function AdminPage() {
             id: p.id.trim() || generateItemId("about-photo"),
             url: p.url.trim(),
             alt: p.alt.trim() || `Fotografía de Aleja ${idx + 1}`,
+            ...(p.aspectRatio ? { aspectRatio: p.aspectRatio } : {}),
             order: idx + 1,
           })),
         paragraphs: siteContent.about.paragraphs
           .map((p) => p.trim())
           .filter((p) => p.length > 0),
       },
-      portfolio: siteContent.portfolio.map((item, idx) => ({
-        id: item.id.trim() || generateItemId("portfolio"),
-        category: item.category,
-        title: item.title.trim(),
-        description: item.description.trim(),
-        mediaType: item.mediaType,
-        mediaUrl: item.mediaUrl.trim(),
-        posterUrl: (item.posterUrl ?? "").trim(),
-        order: idx + 1,
-      })),
+      portfolio: siteContent.portfolio.map((item, idx) => {
+        const normalized = normalizePortfolioItem(
+          {
+            ...item,
+            id: item.id.trim() || generateItemId("portfolio"),
+            title: item.title.trim(),
+            description: item.description.trim(),
+          },
+          idx + 1,
+        );
+        return normalized;
+      }),
       services: siteContent.services.map((service, idx) => ({
         id: service.id.trim() || generateItemId("service"),
         title: service.title.trim(),
         description: service.description.trim(),
         imageUrl: service.imageUrl.trim(),
+        ...(service.aspectRatio ? { aspectRatio: service.aspectRatio } : {}),
         order: idx + 1,
       })),
       brands: siteContent.brands.map((brand, idx) => ({
@@ -513,10 +613,15 @@ export default function AdminPage() {
       return;
     }
 
-    if (payload.portfolio.some((p) => !p.title || !p.mediaUrl)) {
+    if (
+      payload.portfolio.some(
+        (p) => !p.title || !p.mediaUrl || (p.mediaItems && p.mediaItems.length === 0),
+      )
+    ) {
       setFeedback({
         type: "error",
-        message: "Todos los trabajos del Portafolio deben tener título y una URL o archivo válido.",
+        message:
+          "Todos los paneles del Portafolio deben tener título y al menos una foto o video con URL válida.",
       });
       return;
     }
@@ -891,6 +996,7 @@ export default function AdminPage() {
                 onRemoveVideo={removeVideo}
                 onMoveVideo={moveVideo}
                 onUpdateField={updateVideoField}
+                onUpdateAspectRatio={updateVideoAspectRatio}
                 onUpload={(key, kind, file, onUrl, options) =>
                   void handleSharedUpload(key, kind, file, onUrl, options)
                 }
@@ -953,6 +1059,9 @@ export default function AdminPage() {
                 }
                 onUpload={(key, kind, file, onUrl, options) =>
                   void handleSharedUpload(key, kind, file, onUrl, options)
+                }
+                onBatchUpload={(key, files, onUploadedItem) =>
+                  void handleBatchPortfolioUpload(key, files, onUploadedItem)
                 }
               />
             )}

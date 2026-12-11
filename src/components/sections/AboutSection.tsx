@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useSiteContent } from "../../context/SiteContentContext";
+import { getAspectRatioClass } from "../../utils/aspectRatio";
 
 export default function AboutSection() {
   const { content, isLoading } = useSiteContent();
@@ -26,45 +27,69 @@ export default function AboutSection() {
                 <div className="rounded-2xl h-72 bg-[#f5f2e8] mt-8 animate-pulse" />
               </div>
             ) : photos.length === 1 && activePhoto ? (
-              <div className="rounded-2xl overflow-hidden shadow-md bg-[#f5f2e8] border border-[#4a3728]/10 max-w-md mx-auto">
+              <div
+                className={`rounded-2xl overflow-hidden shadow-md bg-[#f5f2e8] border border-[#4a3728]/10 max-w-md mx-auto ${
+                  activePhoto.aspectRatio ? getAspectRatioClass(activePhoto.aspectRatio, "") : ""
+                }`}
+              >
                 <img
                   src={activePhoto.url}
                   alt={activePhoto.alt || "Aleja"}
                   loading="lazy"
                   decoding="async"
-                  className="w-full h-[420px] object-cover"
+                  className={`w-full object-cover ${
+                    activePhoto.aspectRatio ? "h-full" : "h-[420px]"
+                  }`}
                 />
               </div>
             ) : photos.length === 2 ? (
-              <div className="grid grid-cols-2 gap-4">
-                <div className="rounded-2xl overflow-hidden shadow-md bg-[#f5f2e8] border border-[#4a3728]/10">
+              <div className="grid grid-cols-2 gap-4 items-start">
+                <div
+                  className={`rounded-2xl overflow-hidden shadow-md bg-[#f5f2e8] border border-[#4a3728]/10 ${
+                    photos[0].aspectRatio ? getAspectRatioClass(photos[0].aspectRatio, "") : ""
+                  }`}
+                >
                   <img
                     src={photos[0].url}
                     alt={photos[0].alt || "Aleja"}
                     loading="lazy"
                     decoding="async"
-                    className="h-72 object-cover w-full"
+                    className={`object-cover w-full ${
+                      photos[0].aspectRatio ? "h-full" : "h-72"
+                    }`}
                   />
                 </div>
-                <div className="rounded-2xl overflow-hidden shadow-md bg-[#f5f2e8] border border-[#4a3728]/10 mt-8">
+                <div
+                  className={`rounded-2xl overflow-hidden shadow-md bg-[#f5f2e8] border border-[#4a3728]/10 mt-8 ${
+                    photos[1].aspectRatio ? getAspectRatioClass(photos[1].aspectRatio, "") : ""
+                  }`}
+                >
                   <img
                     src={photos[1].url}
                     alt={photos[1].alt || "Aleja"}
                     loading="lazy"
                     decoding="async"
-                    className="h-72 object-cover w-full"
+                    className={`object-cover w-full ${
+                      photos[1].aspectRatio ? "h-full" : "h-72"
+                    }`}
                   />
                 </div>
               </div>
             ) : activePhoto ? (
               <div className="space-y-4">
-                <div className="relative rounded-2xl overflow-hidden shadow-md bg-[#f5f2e8] border border-[#4a3728]/10">
+                <div
+                  className={`relative rounded-2xl overflow-hidden shadow-md bg-[#f5f2e8] border border-[#4a3728]/10 transition-all duration-300 ${
+                    activePhoto.aspectRatio ? getAspectRatioClass(activePhoto.aspectRatio, "") : ""
+                  }`}
+                >
                   <img
                     src={activePhoto.url}
                     alt={activePhoto.alt || "Aleja"}
                     loading="lazy"
                     decoding="async"
-                    className="w-full h-80 sm:h-96 object-cover"
+                    className={`w-full object-cover ${
+                      activePhoto.aspectRatio ? "h-full" : "h-80 sm:h-96"
+                    }`}
                   />
                   <button
                     type="button"

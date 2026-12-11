@@ -1,5 +1,12 @@
 import { BRANDS } from "./brands";
-import type { ContactSettings, SiteContent } from "../types/siteContent";
+import { isValidAspectRatio } from "../utils/aspectRatio";
+import type {
+  ContactSettings,
+  PortfolioCategoryId,
+  PortfolioItem,
+  PortfolioMediaItem,
+  SiteContent,
+} from "../types/siteContent";
 
 export const DEFAULT_WHATSAPP_NUMBER =
   (import.meta.env.VITE_WHATSAPP_NUMBER || "573000000000").replace(/\D/g, "") || "573000000000";
@@ -10,6 +17,108 @@ export const DEFAULT_WHATSAPP_MESSAGE =
 export const DEFAULT_INSTAGRAM_URL = "https://www.instagram.com/aleja_econsciente/";
 export const DEFAULT_LINKEDIN_URL =
   "https://www.linkedin.com/in/m%C3%B3nica-alejandra-jim%C3%A9nez-ome";
+
+const VALID_PORTFOLIO_CATEGORIES = new Set<PortfolioCategoryId>([
+  "experiencias",
+  "impacto",
+  "productos",
+  "fotografias",
+]);
+
+export interface NormalizePortfolioOptions {
+  /** Si es true (en el editor CMS), conserva elementos con URL vacía mientras se editan. */
+  keepEmptyDrafts?: boolean;
+}
+
+/**
+ * Normaliza un ítem de Portafolio garantizando compatibilidad retroactiva total:
+ * - Si viene en el formato anterior (solo `mediaUrl` y `mediaType`, sin `mediaItems`),
+ *   genera automáticamente `mediaItems` con 1 elemento sin perder datos.
+ * - Si trae `mediaItems`, los ordena y sincroniza `mediaUrl` / `mediaType` / `posterUrl` / `aspectRatio`
+ *   del nivel raíz con el primer elemento válido.
+ */
+export function normalizePortfolioItem(
+  rawItem: Partial<PortfolioItem>,
+  fallbackOrder = 1,
+  options?: NormalizePortfolioOptions,
+): PortfolioItem {
+  const keepEmpty = Boolean(options?.keepEmptyDrafts);
+  const id =
+    typeof rawItem.id === "string" && rawItem.id.trim().length > 0
+      ? rawItem.id.trim()
+      : `portfolio-${fallbackOrder}`;
+  const category: PortfolioCategoryId =
+    rawItem.category && VALID_PORTFOLIO_CATEGORIES.has(rawItem.category)
+      ? rawItem.category
+      : "experiencias";
+  const title = typeof rawItem.title === "string" ? rawItem.title.trim() : "";
+  const description = typeof rawItem.description === "string" ? rawItem.description.trim() : "";
+  const legacyType = rawItem.mediaType === "video" ? ("video" as const) : ("image" as const);
+  const legacyUrl = typeof rawItem.mediaUrl === "string" ? rawItem.mediaUrl.trim() : "";
+  const legacyPoster = typeof rawItem.posterUrl === "string" ? rawItem.posterUrl.trim() : "";
+  const legacyAspectRatio = isValidAspectRatio(rawItem.aspectRatio)
+    ? rawItem.aspectRatio
+    : undefined;
+
+  let normalizedMediaItems: PortfolioMediaItem[] = [];
+
+  if (Array.isArray(rawItem.mediaItems) && rawItem.mediaItems.length > 0) {
+    normalizedMediaItems = [...rawItem.mediaItems]
+      .filter((m) => {
+        if (!m || typeof m !== "object") return false;
+        const url = typeof m.url === "string" ? m.url.trim() : "";
+        return keepEmpty || url.length > 0;
+      })
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map((m, idx) => ({
+        id:
+          typeof m.id === "string" && m.id.trim().length > 0
+            ? m.id.trim()
+            : `${id}-media-${idx + 1}`,
+        type: m.type === "video" ? ("video" as const) : ("image" as const),
+        url: typeof m.url === "string" ? m.url.trim() : "",
+        posterUrl: typeof m.posterUrl === "string" ? m.posterUrl.trim() : "",
+        alt: typeof m.alt === "string" ? m.alt.trim() : "",
+        ...(isValidAspectRatio(m.aspectRatio)
+          ? { aspectRatio: m.aspectRatio }
+          : legacyAspectRatio
+            ? { aspectRatio: legacyAspectRatio }
+            : {}),
+        order: idx + 1,
+      }));
+  }
+
+  // Fallback retrocompatible desde `mediaUrl` / `mediaType`
+  if (normalizedMediaItems.length === 0 && (keepEmpty || legacyUrl.length > 0)) {
+    normalizedMediaItems = [
+      {
+        id: `${id}-media-1`,
+        type: legacyType,
+        url: legacyUrl,
+        posterUrl: legacyPoster,
+        alt: title,
+        ...(legacyAspectRatio ? { aspectRatio: legacyAspectRatio } : {}),
+        order: 1,
+      },
+    ];
+  }
+
+  const primary = normalizedMediaItems[0];
+  const resolvedAspectRatio = primary?.aspectRatio ?? legacyAspectRatio;
+
+  return {
+    id,
+    category,
+    title,
+    description,
+    mediaType: primary ? primary.type : legacyType,
+    mediaUrl: primary ? primary.url : legacyUrl,
+    posterUrl: primary ? (primary.posterUrl ?? "") : legacyPoster,
+    ...(resolvedAspectRatio ? { aspectRatio: resolvedAspectRatio } : {}),
+    mediaItems: normalizedMediaItems,
+    order: fallbackOrder,
+  };
+}
 
 export const defaultSiteContent: SiteContent = {
   about: {
@@ -34,54 +143,62 @@ export const defaultSiteContent: SiteContent = {
     ],
   },
   portfolio: [
-    {
-      id: "portfolio-experiencias-1",
-      category: "experiencias",
-      title: "Experiencias",
-      description:
-        "Historias que nacen al vivir un lugar. Lugares, restaurantes, turismo comunitario, naturaleza y experiencias que merecen ser contadas.",
-      mediaType: "image",
-      mediaUrl:
-        "https://images.unsplash.com/photo-1602580349314-855019c66b63?auto=format&fit=crop&q=80&w=800",
-      posterUrl: "",
-      order: 1,
-    },
-    {
-      id: "portfolio-impacto-1",
-      category: "impacto",
-      title: "Proyectos con impacto",
-      description:
-        "Contenido para organizaciones, empresas e iniciativas que están generando un impacto positivo.",
-      mediaType: "image",
-      mediaUrl:
-        "https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?auto=format&fit=crop&q=80&w=800",
-      posterUrl: "",
-      order: 2,
-    },
-    {
-      id: "portfolio-productos-1",
-      category: "productos",
-      title: "Productos / Servicios",
-      description:
-        "Videos que conectan productos y servicios con las personas a través de historias cercanas.",
-      mediaType: "image",
-      mediaUrl:
-        "https://images.unsplash.com/photo-1563391506244-af91a410fcc9?auto=format&fit=crop&q=80&w=800",
-      posterUrl: "",
-      order: 3,
-    },
-    {
-      id: "portfolio-fotografias-1",
-      category: "fotografias",
-      title: "Fotografías",
-      description:
-        "Galería fotográfica con mirada humana y orgánica para territorios, experiencias y marcas con propósito.",
-      mediaType: "image",
-      mediaUrl:
-        "https://images.unsplash.com/photo-1650963764655-91902eedb9bd?auto=format&fit=crop&q=80&w=800",
-      posterUrl: "",
-      order: 4,
-    },
+    normalizePortfolioItem(
+      {
+        id: "portfolio-experiencias-1",
+        category: "experiencias",
+        title: "Experiencias",
+        description:
+          "Historias que nacen al vivir un lugar. Lugares, restaurantes, turismo comunitario, naturaleza y experiencias que merecen ser contadas.",
+        mediaType: "image",
+        mediaUrl:
+          "https://images.unsplash.com/photo-1602580349314-855019c66b63?auto=format&fit=crop&q=80&w=800",
+        posterUrl: "",
+      },
+      1,
+    ),
+    normalizePortfolioItem(
+      {
+        id: "portfolio-impacto-1",
+        category: "impacto",
+        title: "Proyectos con impacto",
+        description:
+          "Contenido para organizaciones, empresas e iniciativas que están generando un impacto positivo.",
+        mediaType: "image",
+        mediaUrl:
+          "https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?auto=format&fit=crop&q=80&w=800",
+        posterUrl: "",
+      },
+      2,
+    ),
+    normalizePortfolioItem(
+      {
+        id: "portfolio-productos-1",
+        category: "productos",
+        title: "Productos / Servicios",
+        description:
+          "Videos que conectan productos y servicios con las personas a través de historias cercanas.",
+        mediaType: "image",
+        mediaUrl:
+          "https://images.unsplash.com/photo-1563391506244-af91a410fcc9?auto=format&fit=crop&q=80&w=800",
+        posterUrl: "",
+      },
+      3,
+    ),
+    normalizePortfolioItem(
+      {
+        id: "portfolio-fotografias-1",
+        category: "fotografias",
+        title: "Fotografías",
+        description:
+          "Galería fotográfica con mirada humana y orgánica para territorios, experiencias y marcas con propósito.",
+        mediaType: "image",
+        mediaUrl:
+          "https://images.unsplash.com/photo-1650963764655-91902eedb9bd?auto=format&fit=crop&q=80&w=800",
+        posterUrl: "",
+      },
+      4,
+    ),
   ],
   services: [
     {
@@ -167,6 +284,7 @@ export function mergeWithDefaultSiteContent(
             id: p.id || `about-photo-${idx + 1}`,
             url: p.url.trim(),
             alt: typeof p.alt === "string" ? p.alt.trim() : "Fotografía de Aleja",
+            ...(isValidAspectRatio(p.aspectRatio) ? { aspectRatio: p.aspectRatio } : {}),
             order: idx + 1,
           }))
       : structuredClone(defaultSiteContent.about.photos);
@@ -183,16 +301,9 @@ export function mergeWithDefaultSiteContent(
       ? [...incoming.portfolio]
           .filter((item) => item && typeof item.title === "string" && item.title.trim().length > 0)
           .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-          .map((item, idx) => ({
-            id: item.id || `portfolio-${idx + 1}`,
-            category: item.category,
-            title: item.title.trim(),
-            description: typeof item.description === "string" ? item.description.trim() : "",
-            mediaType: item.mediaType === "video" ? ("video" as const) : ("image" as const),
-            mediaUrl: typeof item.mediaUrl === "string" ? item.mediaUrl.trim() : "",
-            posterUrl: typeof item.posterUrl === "string" ? item.posterUrl.trim() : "",
-            order: idx + 1,
-          }))
+          .map((item, idx) => normalizePortfolioItem(item, idx + 1))
+          .filter((item) => item.mediaUrl.length > 0)
+          .map((item, idx) => ({ ...item, order: idx + 1 }))
       : structuredClone(defaultSiteContent.portfolio);
 
   const services =
@@ -208,6 +319,7 @@ export function mergeWithDefaultSiteContent(
               typeof s.imageUrl === "string" && s.imageUrl.trim().length > 0
                 ? s.imageUrl.trim()
                 : defaultSiteContent.services[idx % defaultSiteContent.services.length].imageUrl,
+            ...(isValidAspectRatio(s.aspectRatio) ? { aspectRatio: s.aspectRatio } : {}),
             order: idx + 1,
           }))
       : structuredClone(defaultSiteContent.services);
@@ -292,7 +404,7 @@ export function mergeWithDefaultSiteContent(
       paragraphs:
         aboutParagraphs.length > 0 ? aboutParagraphs : [...defaultSiteContent.about.paragraphs],
     },
-    portfolio,
+    portfolio: portfolio.length > 0 ? portfolio : structuredClone(defaultSiteContent.portfolio),
     services,
     brands,
     contact,

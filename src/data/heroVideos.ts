@@ -1,8 +1,11 @@
+import { isValidAspectRatio, type AspectRatioOption } from "../utils/aspectRatio";
+
 export interface HeroVideo {
   id: string;
   title: string;
   videoUrl: string;
   posterUrl?: string;
+  aspectRatio?: AspectRatioOption;
   order: number;
 }
 
@@ -87,6 +90,7 @@ export async function fetchHeroVideos(
           title: video.title,
           videoUrl: video.videoUrl,
           posterUrl: video.posterUrl ?? "",
+          ...(isValidAspectRatio(video.aspectRatio) ? { aspectRatio: video.aspectRatio } : {}),
           order: index + 1,
         }));
 

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Play, Volume2, X } from "lucide-react";
 import { fetchHeroVideos, type HeroVideo } from "../data/heroVideos";
 import { useMediaPreferences } from "../hooks/useMediaPreferences";
+import { getHeroFrameClasses } from "../utils/aspectRatio";
 
 const AUTO_ADVANCE_MS = 12_000;
 
@@ -211,13 +212,15 @@ export default function HeroVideoCarousel() {
 
   const nextVideoIndex = videos.length > 1 ? (currentVideo + 1) % videos.length : -1;
   const isPowerOrDataConstrained = prefersReducedMotion || saveData;
+  const activeHeroVideo = videos[currentVideo] ?? null;
+  const heroFrameClasses = getHeroFrameClasses(activeHeroVideo?.aspectRatio);
 
   return (
     <div ref={containerRef}>
       <p className="relative z-20 text-sm sm:text-base font-medium text-[#4a3728]/85 mb-8">
         Algunas historias que he tenido el privilegio de contar:
       </p>
-      <div className="relative">
+      <div className={`relative transition-all duration-500 ${heroFrameClasses}`}>
         <div className="absolute inset-0 bg-[#d4e8a0] rounded-[2rem] transform rotate-3 scale-105 transition-transform duration-500 hover:rotate-6"></div>
 
         <div
@@ -231,7 +234,7 @@ export default function HeroVideoCarousel() {
             }
           }}
           aria-label="Abrir video completo con audio"
-          className="relative rounded-[2rem] overflow-hidden w-full h-[500px] shadow-xl z-10 bg-[#4a3728]/10 cursor-pointer group"
+          className="relative rounded-[2rem] overflow-hidden w-full h-full shadow-xl z-10 bg-[#4a3728]/10 cursor-pointer group"
         >
           {isLoading || videos.length === 0 ? (
             <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#f5f2e8] via-[#d4e8a0]/30 to-[#4a3728]/10 animate-pulse">
@@ -289,7 +292,9 @@ export default function HeroVideoCarousel() {
                             }
                           }
                         }}
-                        className="w-full h-full object-contain bg-[#4a3728]/5"
+                        className={`w-full h-full ${
+                          vid.aspectRatio ? "object-cover" : "object-contain"
+                        } bg-[#4a3728]/5`}
                       />
                     ) : vid.posterUrl ? (
                       <img
@@ -297,7 +302,9 @@ export default function HeroVideoCarousel() {
                         alt={vid.title}
                         loading="lazy"
                         decoding="async"
-                        className="w-full h-full object-contain bg-[#4a3728]/5"
+                        className={`w-full h-full ${
+                          vid.aspectRatio ? "object-cover" : "object-contain"
+                        } bg-[#4a3728]/5`}
                       />
                     ) : (
                       <div
