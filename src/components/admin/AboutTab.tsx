@@ -1,6 +1,8 @@
 import { ArrowDown, ArrowUp, Image as ImageIcon, Loader2, Plus, Trash2, Upload } from "lucide-react";
-import type { AboutContent } from "../../types/siteContent";
+import type { AboutContent, AboutPhoto } from "../../types/siteContent";
 import { generateItemId, type AdminUploadKind } from "../../services/adminUploadService";
+import { getAspectRatioClass } from "../../utils/aspectRatio";
+import AspectRatioSelect from "./AspectRatioSelect";
 
 interface AboutTabProps {
   about: AboutContent;
@@ -24,7 +26,7 @@ export default function AboutTab({
 }: AboutTabProps) {
   const { photos, paragraphs } = about;
 
-  const updatePhoto = (id: string, field: "url" | "alt", value: string) => {
+  const updatePhoto = <K extends keyof AboutPhoto>(id: string, field: K, value: AboutPhoto[K]) => {
     onChange({
       ...about,
       photos: photos.map((photo) => (photo.id === id ? { ...photo, [field]: value } : photo)),
@@ -119,6 +121,7 @@ export default function AboutTab({
             {photos.map((photo, index) => {
               const key = `about-${photo.id}`;
               const isUploading = uploadingKey === key;
+              const previewAspect = getAspectRatioClass(photo.aspectRatio, "aspect-[3/4]");
 
               return (
                 <div
@@ -126,7 +129,9 @@ export default function AboutTab({
                   className="rounded-2xl border border-[#4a3728]/10 bg-[#f5f2e8]/35 p-4 sm:p-5 grid md:grid-cols-12 gap-5 items-center"
                 >
                   <div className="md:col-span-3">
-                    <div className="h-36 rounded-xl overflow-hidden bg-white border border-[#4a3728]/10 flex items-center justify-center">
+                    <div
+                      className={`${previewAspect} max-h-44 mx-auto rounded-xl overflow-hidden bg-white border border-[#4a3728]/10 flex items-center justify-center transition-all duration-300`}
+                    >
                       {photo.url.trim() ? (
                         <img
                           src={photo.url}
@@ -177,15 +182,36 @@ export default function AboutTab({
                         />
                       </label>
                     </div>
-                    <input
-                      type="text"
-                      maxLength={240}
-                      disabled={disabled}
-                      value={photo.alt}
-                      onChange={(e) => updatePhoto(photo.id, "alt", e.target.value)}
-                      placeholder="Texto alternativo descriptivo (accesibilidad y SEO)"
-                      className="w-full px-3.5 py-2 rounded-lg border border-[#4a3728]/20 focus:ring-2 focus:ring-[#7a8c35] outline-none bg-white text-sm"
-                    />
+
+                    <div className="grid sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label
+                          htmlFor={`about-alt-${photo.id}`}
+                          className="block text-xs font-medium text-[#4a3728]/80 mb-1"
+                        >
+                          Texto alternativo (SEO)
+                        </label>
+                        <input
+                          id={`about-alt-${photo.id}`}
+                          type="text"
+                          maxLength={240}
+                          disabled={disabled}
+                          value={photo.alt}
+                          onChange={(e) => updatePhoto(photo.id, "alt", e.target.value)}
+                          placeholder="Descripción de la fotografía"
+                          className="w-full px-3 py-2 rounded-lg border border-[#4a3728]/20 focus:ring-2 focus:ring-[#7a8c35] outline-none bg-white text-sm"
+                        />
+                      </div>
+
+                      <AspectRatioSelect
+                        id={`about-aspect-${photo.id}`}
+                        value={photo.aspectRatio}
+                        defaultLabel="Predeterminado de Sobre mí"
+                        disabled={disabled}
+                        compact
+                        onChange={(ratio) => updatePhoto(photo.id, "aspectRatio", ratio)}
+                      />
+                    </div>
                   </div>
 
                   <div className="md:col-span-2 flex md:flex-col items-center justify-end gap-2">

@@ -7,13 +7,24 @@ const SITE_CONTENT_KV_KEY = "site_content";
 const HERO_VIDEOS_KV_KEY = "hero_videos";
 const MAX_PAYLOAD_BYTES = 256 * 1024; // 256 KB
 
+const aspectRatioSchema = z.enum([
+  "16:9",
+  "4:3",
+  "3:2",
+  "4:5",
+  "9:16",
+  "3:4",
+  "2:3",
+  "1:1",
+]);
+
 function isSafeUrl(value: string): boolean {
   if (value.startsWith("/") && !value.startsWith("//")) {
     return true;
   }
   try {
     const parsed = new URL(value);
-    return parsed.protocol === "https:";
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
   } catch {
     return false;
   }
@@ -61,25 +72,51 @@ const aboutPhotoSchema = z.object({
   id: z.string().trim().min(1).max(80),
   url: safeMediaUrlSchema,
   alt: z.string().trim().max(240).default("Fotografía de Aleja"),
+  aspectRatio: aspectRatioSchema.optional(),
   order: z.number().int().min(1).max(100),
 });
 
-const portfolioItemSchema = z.object({
+const portfolioMediaItemSchema = z.object({
   id: z.string().trim().min(1).max(80),
-  category: z.enum(["experiencias", "impacto", "productos", "fotografias"]),
-  title: z.string().trim().min(1, "El título es obligatorio.").max(160),
-  description: z.string().trim().max(1200).default(""),
-  mediaType: z.enum(["image", "video"]),
-  mediaUrl: safeMediaUrlSchema,
+  type: z.enum(["image", "video"]),
+  url: safeMediaUrlSchema,
   posterUrl: optionalSafeMediaUrlSchema,
+  alt: z.string().trim().max(240).optional().default(""),
+  aspectRatio: aspectRatioSchema.optional(),
   order: z.number().int().min(1).max(200),
 });
+
+const portfolioItemSchema = z
+  .object({
+    id: z.string().trim().min(1).max(80),
+    category: z.enum(["experiencias", "impacto", "productos", "fotografias"]),
+    title: z.string().trim().min(1, "El título es obligatorio.").max(160),
+    description: z.string().trim().max(1200).default(""),
+    mediaType: z.enum(["image", "video"]).optional().default("image"),
+    mediaUrl: optionalSafeMediaUrlSchema,
+    posterUrl: optionalSafeMediaUrlSchema,
+    aspectRatio: aspectRatioSchema.optional(),
+    mediaItems: z
+      .array(portfolioMediaItemSchema)
+      .max(20, "Máximo 20 archivos por panel del portafolio.")
+      .optional(),
+    order: z.number().int().min(1).max(200),
+  })
+  .refine(
+    (item) =>
+      (Array.isArray(item.mediaItems) && item.mediaItems.length > 0) ||
+      item.mediaUrl.length > 0,
+    {
+      message: "Cada panel del portafolio debe tener al menos una foto o video con URL válida.",
+    },
+  );
 
 const serviceItemSchema = z.object({
   id: z.string().trim().min(1).max(80),
   title: z.string().trim().min(1, "El título del servicio es obligatorio.").max(160),
   description: z.string().trim().min(1, "La descripción del servicio es obligatoria.").max(1200),
   imageUrl: safeMediaUrlSchema,
+  aspectRatio: aspectRatioSchema.optional(),
   order: z.number().int().min(1).max(50),
 });
 
@@ -206,19 +243,72 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
       about: {
         photos: [...data.about.photos]
           .sort((a, b) => a.order - b.order)
-          .map((p, idx) => ({ ...p, order: idx + 1 })),
+          .map((p, idx) => ({
+            id: p.id,
+            url: p.url,
+            alt: p.alt,
+            ...(p.aspectRatio ? { aspectRatio: p.aspectRatio } : {}),
+            order: idx + 1,
+          })),
         paragraphs: data.about.paragraphs,
       },
       portfolio: [...data.portfolio]
         .sort((a, b) => a.order - b.order)
-        .map((item, idx) => ({
-          ...item,
-          posterUrl: item.posterUrl ?? "",
-          order: idx + 1,
-        })),
+        .map((item, idx) => {
+          const normalizedMediaItems =
+            item.mediaItems && item.mediaItems.length > 0
+              ? [...item.mediaItems]
+                  .sort((a, b) => a.order - b.order)
+                  .map((m, mediaIdx) => ({
+                    id: m.id,
+                    type: m.type,
+                    url: m.url,
+                    posterUrl: m.posterUrl ?? "",
+                    ...(m.alt ? { alt: m.alt } : {}),
+                    ...(m.aspectRatio ? { aspectRatio: m.aspectRatio } : {}),
+                    order: mediaIdx + 1,
+                  }))
+              : [
+                  {
+                    id: `${item.id}-media-1`,
+                    type: item.mediaType,
+                    url: item.mediaUrl,
+                    posterUrl: item.posterUrl ?? "",
+                    alt: item.title,
+                    ...(item.aspectRatio ? { aspectRatio: item.aspectRatio } : {}),
+                    order: 1,
+                  },
+                ];
+
+          const primary = normalizedMediaItems[0];
+
+          return {
+            id: item.id,
+            category: item.category,
+            title: item.title,
+            description: item.description,
+            mediaType: primary.type,
+            mediaUrl: primary.url,
+            posterUrl: primary.posterUrl ?? "",
+            ...(primary.aspectRatio
+              ? { aspectRatio: primary.aspectRatio }
+              : item.aspectRatio
+                ? { aspectRatio: item.aspectRatio }
+                : {}),
+            mediaItems: normalizedMediaItems,
+            order: idx + 1,
+          };
+        }),
       services: [...data.services]
         .sort((a, b) => a.order - b.order)
-        .map((service, idx) => ({ ...service, order: idx + 1 })),
+        .map((service, idx) => ({
+          id: service.id,
+          title: service.title,
+          description: service.description,
+          imageUrl: service.imageUrl,
+          ...(service.aspectRatio ? { aspectRatio: service.aspectRatio } : {}),
+          order: idx + 1,
+        })),
       brands: [...data.brands]
         .sort((a, b) => a.order - b.order)
         .map((brand, idx) => ({

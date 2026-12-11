@@ -9,7 +9,9 @@ import {
 } from "lucide-react";
 import type { HeroVideo } from "../../data/heroVideos";
 import type { AdminUploadKind } from "../../services/adminUploadService";
+import { getAspectRatioClass, type AspectRatioOption } from "../../utils/aspectRatio";
 import AdminVideoPreview from "./AdminVideoPreview";
+import AspectRatioSelect from "./AspectRatioSelect";
 
 export const MIN_HERO_VIDEOS = 1;
 export const MAX_HERO_VIDEOS = 6;
@@ -23,6 +25,7 @@ interface HeroVideosTabProps {
   onRemoveVideo: (id: string) => void;
   onMoveVideo: (index: number, direction: -1 | 1) => void;
   onUpdateField: (id: string, field: "title" | "videoUrl" | "posterUrl", value: string) => void;
+  onUpdateAspectRatio: (id: string, ratio: AspectRatioOption | undefined) => void;
   onUpload: (
     uploadKey: string,
     kind: AdminUploadKind,
@@ -41,6 +44,7 @@ export default function HeroVideosTab({
   onRemoveVideo,
   onMoveVideo,
   onUpdateField,
+  onUpdateAspectRatio,
   onUpload,
 }: HeroVideosTabProps) {
   return (
@@ -89,6 +93,7 @@ export default function HeroVideosTab({
           const posterUploadKey = `hero-poster-${video.id}`;
           const isUploadingThis =
             uploadingKey === videoUploadKey || uploadingKey === posterUploadKey;
+          const previewAspectClass = getAspectRatioClass(video.aspectRatio, "aspect-[4/5]");
 
           return (
             <article
@@ -138,22 +143,32 @@ export default function HeroVideosTab({
 
               <div className="grid lg:grid-cols-12 gap-6 items-start">
                 <div className="lg:col-span-7 space-y-5">
-                  <div>
-                    <label
-                      htmlFor={`title-${video.id}`}
-                      className="block text-sm font-medium text-[#4a3728] mb-1.5"
-                    >
-                      Título del video
-                    </label>
-                    <input
-                      id={`title-${video.id}`}
-                      type="text"
-                      maxLength={160}
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div>
+                      <label
+                        htmlFor={`title-${video.id}`}
+                        className="block text-sm font-medium text-[#4a3728] mb-1.5"
+                      >
+                        Título del video
+                      </label>
+                      <input
+                        id={`title-${video.id}`}
+                        type="text"
+                        maxLength={160}
+                        disabled={disabled}
+                        value={video.title}
+                        onChange={(e) => onUpdateField(video.id, "title", e.target.value)}
+                        placeholder="Ej. Campaña de turismo comunitario"
+                        className="w-full px-4 py-2.5 rounded-lg border border-[#4a3728]/20 focus:ring-2 focus:ring-[#7a8c35] outline-none bg-[#f5f2e8]/30 text-sm"
+                      />
+                    </div>
+
+                    <AspectRatioSelect
+                      id={`aspect-${video.id}`}
+                      value={video.aspectRatio}
+                      defaultLabel="Predeterminado del Hero"
                       disabled={disabled}
-                      value={video.title}
-                      onChange={(e) => onUpdateField(video.id, "title", e.target.value)}
-                      placeholder="Ej. Campaña de turismo comunitario"
-                      className="w-full px-4 py-2.5 rounded-lg border border-[#4a3728]/20 focus:ring-2 focus:ring-[#7a8c35] outline-none bg-[#f5f2e8]/30 text-sm"
+                      onChange={(ratio) => onUpdateAspectRatio(video.id, ratio)}
                     />
                   </div>
 
@@ -258,9 +273,17 @@ export default function HeroVideosTab({
                   <p className="text-xs font-medium text-[#4a3728]/70 mb-2">
                     Vista previa antes de publicar
                   </p>
-                  <div className="rounded-2xl overflow-hidden bg-[#f5f2e8] border border-[#4a3728]/10 aspect-[4/5] max-h-[300px] w-full flex items-center justify-center">
+                  <div
+                    className={`rounded-2xl overflow-hidden bg-[#f5f2e8] border border-[#4a3728]/10 ${previewAspectClass} max-h-[320px] mx-auto flex items-center justify-center transition-all duration-300`}
+                  >
                     {video.videoUrl.trim() ? (
-                      <AdminVideoPreview src={video.videoUrl} poster={video.posterUrl} />
+                      <AdminVideoPreview
+                        src={video.videoUrl}
+                        poster={video.posterUrl}
+                        className={`w-full h-full ${
+                          video.aspectRatio ? "object-cover" : "object-contain"
+                        } bg-[#4a3728]/5`}
+                      />
                     ) : (
                       <div className="text-center p-6 text-[#4a3728]/50 text-sm">
                         <Film className="w-8 h-8 mx-auto mb-2 opacity-60" />

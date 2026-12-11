@@ -1,6 +1,6 @@
 import { useSiteContent } from "../context/SiteContentContext";
 import { PORTFOLIO_CATEGORY_META } from "../types/siteContent";
-import PortfolioVideoCard from "../components/PortfolioVideoCard";
+import PortfolioMediaGallery from "../components/PortfolioMediaGallery";
 
 export default function PortfolioPage() {
   const { content } = useSiteContent();
@@ -29,25 +29,10 @@ export default function PortfolioPage() {
           {content.portfolio.map((item) => (
             <article
               key={item.id}
-              className="bg-white rounded-[2rem] overflow-hidden shadow-sm border border-[#4a3728]/10 p-5 flex flex-col"
+              className="bg-white rounded-[2rem] overflow-hidden shadow-sm border border-[#4a3728]/10 p-5 flex flex-col self-start w-full"
             >
-              <div className="relative aspect-[9/16] bg-[#4a3728]/5 rounded-xl overflow-hidden mb-5">
-                {item.mediaType === "video" ? (
-                  <PortfolioVideoCard
-                    src={item.mediaUrl}
-                    poster={item.posterUrl}
-                    title={item.title}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <img
-                    src={item.mediaUrl}
-                    alt={item.title}
-                    loading="lazy"
-                    decoding="async"
-                    className="w-full h-full object-cover"
-                  />
-                )}
+              <div className="rounded-xl overflow-hidden mb-5">
+                <PortfolioMediaGallery item={item} />
               </div>
               <span className="inline-block self-start px-3 py-1 rounded-full bg-[#d4e8a0] text-[#4a3728] text-xs font-medium mb-3">
                 {PORTFOLIO_CATEGORY_META[item.category].label}

@@ -1,7 +1,12 @@
+import type { AspectRatioOption } from "../utils/aspectRatio";
+
+export type { AspectRatioOption };
+
 export interface AboutPhoto {
   id: string;
   url: string;
   alt: string;
+  aspectRatio?: AspectRatioOption;
   order: number;
 }
 
@@ -14,6 +19,16 @@ export type PortfolioCategoryId = "experiencias" | "impacto" | "productos" | "fo
 
 export type PortfolioMediaType = "image" | "video";
 
+export interface PortfolioMediaItem {
+  id: string;
+  type: PortfolioMediaType;
+  url: string;
+  posterUrl?: string;
+  alt?: string;
+  aspectRatio?: AspectRatioOption;
+  order: number;
+}
+
 export interface PortfolioItem {
   id: string;
   category: PortfolioCategoryId;
@@ -22,6 +37,8 @@ export interface PortfolioItem {
   mediaType: PortfolioMediaType;
   mediaUrl: string;
   posterUrl?: string;
+  aspectRatio?: AspectRatioOption;
+  mediaItems?: PortfolioMediaItem[];
   order: number;
 }
 
@@ -30,6 +47,7 @@ export interface ServiceContentItem {
   title: string;
   description: string;
   imageUrl: string;
+  aspectRatio?: AspectRatioOption;
   order: number;
 }
 

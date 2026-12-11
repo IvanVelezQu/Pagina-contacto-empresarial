@@ -7,13 +7,24 @@ const HERO_VIDEOS_KV_KEY = "hero_videos";
 const SITE_CONTENT_KV_KEY = "site_content";
 const MAX_PAYLOAD_BYTES = 32 * 1024; // 32 KB
 
+const aspectRatioSchema = z.enum([
+  "16:9",
+  "4:3",
+  "3:2",
+  "4:5",
+  "9:16",
+  "3:4",
+  "2:3",
+  "1:1",
+]);
+
 function isSafeMediaUrl(value: string): boolean {
   if (value.startsWith("/") && !value.startsWith("//")) {
     return true;
   }
   try {
     const url = new URL(value);
-    return url.protocol === "https:";
+    return url.protocol === "https:" || url.protocol === "http:";
   } catch {
     return false;
   }
@@ -27,7 +38,7 @@ const heroVideoSchema = z.object({
     .trim()
     .min(1, "La URL del video es obligatoria")
     .max(2048)
-    .refine(isSafeMediaUrl, "La URL del video debe usar HTTPS o una ruta relativa válida."),
+    .refine(isSafeMediaUrl, "La URL del video debe usar HTTPS/HTTP o una ruta relativa válida."),
   posterUrl: z
     .string()
     .trim()
@@ -36,8 +47,9 @@ const heroVideoSchema = z.object({
     .default("")
     .refine(
       (val) => val === "" || isSafeMediaUrl(val),
-      "La URL de portada debe usar HTTPS o una ruta relativa válida.",
+      "La URL de portada debe usar HTTPS/HTTP o una ruta relativa válida.",
     ),
+  aspectRatio: aspectRatioSchema.optional(),
   order: z.number().int().min(1).max(100),
 });
 
@@ -109,6 +121,7 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
         title: video.title,
         videoUrl: video.videoUrl,
         posterUrl: video.posterUrl ?? "",
+        ...(video.aspectRatio ? { aspectRatio: video.aspectRatio } : {}),
         order: idx + 1,
       }));
 

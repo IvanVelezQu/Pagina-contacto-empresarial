@@ -5,7 +5,7 @@ import {
   PORTFOLIO_CATEGORY_ORDER,
   type PortfolioCategoryId,
 } from "../../types/siteContent";
-import PortfolioVideoCard from "../PortfolioVideoCard";
+import PortfolioMediaGallery from "../PortfolioMediaGallery";
 
 export default function PortfolioSection() {
   const { content, isLoading } = useSiteContent();
@@ -72,30 +72,13 @@ export default function PortfolioSection() {
             {filteredItems.map((item) => (
               <article
                 key={item.id}
-                className="bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow border border-[#4a3728]/10 group flex flex-col"
+                className="bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow border border-[#4a3728]/10 group flex flex-col self-start w-full"
               >
-                <div className="relative aspect-[9/16] w-full overflow-hidden bg-[#4a3728]/5">
-                  {isLoading ? (
-                    <div className="w-full h-full bg-[#4a3728]/10 animate-pulse" />
-                  ) : item.mediaType === "video" ? (
-                    <PortfolioVideoCard
-                      src={item.mediaUrl}
-                      poster={item.posterUrl}
-                      title={item.title}
-                    />
-                  ) : (
-                    <img
-                      src={item.mediaUrl}
-                      alt={item.title}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                    />
-                  )}
-                  <span className="pointer-events-none absolute top-3 left-3 z-10 px-3 py-1 rounded-full bg-white/90 backdrop-blur-sm text-xs font-medium text-[#7a8c35]">
-                    {PORTFOLIO_CATEGORY_META[item.category].label}
-                  </span>
-                </div>
+                <PortfolioMediaGallery
+                  item={item}
+                  categoryLabel={PORTFOLIO_CATEGORY_META[item.category].label}
+                  isLoading={isLoading}
+                />
 
                 <div className="p-6 flex flex-col flex-grow">
                   <h3 className="text-xl font-['Fraunces',_serif] font-semibold text-[#4a3728] mb-2">

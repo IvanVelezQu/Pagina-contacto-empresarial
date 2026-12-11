@@ -3,11 +3,32 @@ import { jsonResponse } from "../utils/auth";
 
 export const HERO_VIDEOS_KV_KEY = "hero_videos";
 
+const VALID_ASPECT_RATIOS = [
+  "16:9",
+  "4:3",
+  "3:2",
+  "4:5",
+  "9:16",
+  "3:4",
+  "2:3",
+  "1:1",
+] as const;
+
+type AspectRatioOption = (typeof VALID_ASPECT_RATIOS)[number];
+
+function isValidAspectRatio(value: unknown): value is AspectRatioOption {
+  return (
+    typeof value === "string" &&
+    (VALID_ASPECT_RATIOS as readonly string[]).includes(value)
+  );
+}
+
 interface StoredHeroVideo {
   id: string;
   title: string;
   videoUrl: string;
   posterUrl?: string;
+  aspectRatio?: string;
   order: number;
 }
 
@@ -25,7 +46,8 @@ function isValidStoredVideo(item: unknown): item is StoredHeroVideo {
     v.videoUrl.trim().length > 0 &&
     typeof v.order === "number" &&
     Number.isFinite(v.order) &&
-    (v.posterUrl === undefined || typeof v.posterUrl === "string")
+    (v.posterUrl === undefined || typeof v.posterUrl === "string") &&
+    (v.aspectRatio === undefined || typeof v.aspectRatio === "string")
   );
 }
 
@@ -57,6 +79,9 @@ export const onRequestGet: PagesFunction<Env> = async ({ env }) => {
         title: video.title,
         videoUrl: video.videoUrl,
         posterUrl: video.posterUrl ?? "",
+        ...(isValidAspectRatio(video.aspectRatio)
+          ? { aspectRatio: video.aspectRatio }
+          : {}),
         order: index + 1,
       }));
 
